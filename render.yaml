@@ -24,6 +24,5 @@ services:
           property: connectionString
   - type: keyvalue
     name: jarvis-redis
-    plan: starter
     maxmemoryPolicy: noeviction
     ipAllowList: []

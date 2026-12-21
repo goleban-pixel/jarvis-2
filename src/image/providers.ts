@@ -11,9 +11,40 @@ export interface ImageProvider {
   generate(prompt: string, aspect?: string): Promise<ImageResult>;
 }
 
+/** Google hatalarını kullanıcıya anlaşılır Türkçe mesaja çevirir (ham JSON göstermez) */
+function friendly(e: unknown): Error {
+  const m = String((e as Error)?.message ?? e);
+  if (/404|NOT_FOUND|not found/i.test(m)) return new Error('Görsel modeli bulunamadı. Yönetici: IMAGEN_MODEL ayarını gemini-3.1-flash-image yapın.');
+  if (/429|quota|RESOURCE_EXHAUSTED/i.test(m)) return new Error('Görsel kotası doldu, biraz sonra tekrar deneyin.');
+  if (/billing|paid|FAILED_PRECONDITION/i.test(m)) return new Error('Bu görsel modeli ücretli API planı istiyor.');
+  if (/safety|blocked|SAFETY|PROHIBITED/i.test(m)) return new Error('Bu istek güvenlik filtresine takıldı; farklı bir tarif deneyin.');
+  return e instanceof Error ? e : new Error(m);
+}
+
+/** Yeni nesil Gemini görsel modelleri (ör. gemini-3.1-flash-image) generateContent ile çalışır */
+async function geminiImage(model: string, parts: any[], aspect?: string): Promise<ImageResult> {
+  const r = await llm().raw().models.generateContent({
+    model,
+    contents: [{ role: 'user', parts }],
+    config: { responseModalities: ['IMAGE', 'TEXT'], ...(aspect ? { imageConfig: { aspectRatio: aspect } } : {}) },
+  });
+  const part = r.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
+  if (!part?.inlineData?.data) throw new Error(r.candidates?.[0]?.finishReason === 'SAFETY' ? 'SAFETY' : 'Görsel üretilemedi.');
+  return { data: Buffer.from(part.inlineData.data, 'base64'), mime: part.inlineData.mimeType ?? 'image/png' };
+}
+
 const imagen: ImageProvider = {
-  name: 'imagen',
+  name: 'gemini',
   async generate(prompt, aspect = '1:1') {
+    try {
+      if (config.IMAGEN_MODEL.startsWith('gemini')) return await geminiImage(config.IMAGEN_MODEL, [{ text: prompt }], aspect);
+      return await legacyImagen(prompt, aspect);
+    } catch (e) { throw friendly(e); }
+  },
+};
+
+async function legacyImagen(prompt: string, aspect: string): Promise<ImageResult> {
+  {
     const r = await llm().raw().models.generateImages({
       model: config.IMAGEN_MODEL, prompt,
       config: { numberOfImages: 1, aspectRatio: aspect },
@@ -21,8 +52,8 @@ const imagen: ImageProvider = {
     const b64 = r.generatedImages?.[0]?.image?.imageBytes;
     if (!b64) throw new Error(r.generatedImages?.[0]?.raiFilteredReason ?? 'Görsel üretilemedi (güvenlik filtresi olabilir).');
     return { data: Buffer.from(b64, 'base64'), mime: 'image/png' };
-  },
-};
+  }
+}
 
 const flux: ImageProvider = {
   name: 'flux',
@@ -52,12 +83,9 @@ export async function editImage(sourceUrl: string, instruction: string): Promise
   if (!src.ok) throw new Error('Kaynak görsel indirilemedi');
   const mime = src.headers.get('content-type') ?? 'image/png';
   const b64 = Buffer.from(await src.arrayBuffer()).toString('base64');
-  const r = await llm().raw().models.generateContent({
-    model: config.GEMINI_IMAGE_EDIT_MODEL,
-    contents: [{ role: 'user', parts: [{ inlineData: { mimeType: mime, data: b64 } }, { text: instruction }] }],
-    config: { responseModalities: ['IMAGE', 'TEXT'] },
-  });
-  const part = r.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
-  if (!part?.inlineData?.data) throw new Error('Düzenlenmiş görsel üretilemedi');
-  return { data: Buffer.from(part.inlineData.data, 'base64'), mime: part.inlineData.mimeType ?? 'image/png' };
+  // eski 2.5 düzenleme modeli kapandıysa, ana Gemini görsel modelini kullan
+  const model = config.GEMINI_IMAGE_EDIT_MODEL.startsWith('gemini-2.5') && config.IMAGEN_MODEL.startsWith('gemini') ? config.IMAGEN_MODEL : config.GEMINI_IMAGE_EDIT_MODEL;
+  try {
+    return await geminiImage(model, [{ inlineData: { mimeType: mime, data: b64 } }, { text: instruction }]);
+  } catch (e) { throw friendly(e); }
 }

@@ -1,0 +1,16 @@
+[
+  {
+    "name": "kurallar",
+    "aliases": ["rules"],
+    "category": "bilgi",
+    "description": "Sunucu kurallarını gösterir (kod yazmadan JSON ile eklenmiş komut örneği)",
+    "source": { "kind": "template", "template": "random", "params": { "list": ["📜 1) Saygılı olun. 2) Spam yok. 3) Reklam yok. 4) Yetkililerin uyarılarına uyun."] } }
+  },
+  {
+    "name": "marvel-sozu",
+    "category": "eglence",
+    "description": "Rastgele bir MCU repliği (JSON ile eklendi)",
+    "cooldownMs": 2000,
+    "source": { "kind": "template", "template": "random", "params": { "list": ["\"I am Iron Man.\"", "\"Avengers, assemble.\"", "\"I can do this all day.\"", "\"We have a Hulk.\"", "\"Wakanda forever!\"", "\"I love you 3000.\""] } }
+  }
+]

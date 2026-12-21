@@ -1,0 +1,55 @@
+# Tam yığın: PostgreSQL(pgvector) + Redis + gateway + görsel işçisi + ses işçisi
+# Başlat:   docker compose up -d --build
+# Ölçekle:  docker compose up -d --scale image-worker=3 --scale voice-worker=2
+x-bot: &bot
+  build: .
+  restart: unless-stopped
+  env_file: .env
+  environment:
+    DATABASE_URL: postgres://jarvis:jarvis@postgres:5432/jarvis
+    REDIS_URL: redis://redis:6379
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment: { POSTGRES_USER: jarvis, POSTGRES_PASSWORD: jarvis, POSTGRES_DB: jarvis }
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U jarvis"], interval: 5s, retries: 10 }
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "512mb", "--maxmemory-policy", "noeviction"]
+    volumes: [redisdata:/data]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 5s, retries: 10 }
+
+  gateway:
+    <<: *bot
+    environment:
+      ROLE: gateway
+      DATABASE_URL: postgres://jarvis:jarvis@postgres:5432/jarvis
+      REDIS_URL: redis://redis:6379
+    ports: ["3000:3000"]
+
+  image-worker:
+    <<: *bot
+    environment:
+      ROLE: image-worker
+      DATABASE_URL: postgres://jarvis:jarvis@postgres:5432/jarvis
+      REDIS_URL: redis://redis:6379
+
+  voice-worker:
+    <<: *bot
+    environment:
+      ROLE: voice-worker
+      VOICE_MAX_SESSIONS: "25"
+      DATABASE_URL: postgres://jarvis:jarvis@postgres:5432/jarvis
+      REDIS_URL: redis://redis:6379
+
+volumes:
+  pgdata:
+  redisdata:

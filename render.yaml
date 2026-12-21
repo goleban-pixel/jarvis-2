@@ -1,0 +1,29 @@
+# Render Blueprint — tek tıkla: Web servis (bot) + Key Value (Redis)
+# PostgreSQL için Render Postgres oluşturun ve DATABASE_URL'yi panelden girin (pgvector eklentisi göç sırasında açılır).
+services:
+  - type: web
+    name: jarvis
+    runtime: docker
+    plan: starter
+    healthCheckPath: /health
+    envVars:
+      - key: ROLE
+        value: all
+      - key: NODE_ENV
+        value: production
+      - key: TEBHOS_TOKEN
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: jarvis-redis
+          property: connectionString
+  - type: keyvalue
+    name: jarvis-redis
+    plan: starter
+    maxmemoryPolicy: noeviction
+    ipAllowList: []

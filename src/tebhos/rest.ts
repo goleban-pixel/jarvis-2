@@ -1,6 +1,7 @@
 import { config } from '../config.js';
 import { child } from '../core/logger.js';
 import { sleep } from '../core/util.js';
+import { neutralizeMentions } from '../core/sanitize.js';
 import { REST_ROUTES as R, normChannel, normMember, normMessage, normUser, serializeComponents } from './protocol.js';
 import type { Channel, Member, Message, MessagePayload, PermissionOverwrite, User } from './types.js';
 
@@ -85,9 +86,16 @@ export class TebhosRest {
   // ---------- Mesajlar ----------
   private payload(p: MessagePayload | string) {
     const m = typeof p === 'string' ? { content: p } : p;
+    // Bilerek izin verilmedikçe @everyone/@here hiçbir mesajda çalışmaz (platform allowed_mentions'ı yok saysa bile)
+    const safe = (x?: string) => (x && !m.allowedMentions?.everyone ? neutralizeMentions(x) : x);
+    const embeds = m.embeds?.map((e) => ({
+      ...e, title: safe(e.title), description: safe(e.description),
+      fields: e.fields?.map((f) => ({ ...f, name: safe(f.name)!, value: safe(f.value)! })),
+      footer: e.footer ? { text: safe(e.footer.text)! } : undefined,
+    }));
     return {
-      content: m.content,
-      embeds: m.embeds,
+      content: safe(m.content),
+      embeds,
       components: serializeComponents(m.components),
       message_reference: m.replyTo ? { message_id: m.replyTo } : undefined,
       allowed_mentions: m.allowedMentions

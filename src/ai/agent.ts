@@ -15,6 +15,9 @@ import { aiEnabled, llm, type Part, type Turn } from './llm/provider.js';
 import { pushShortTerm, recall, remember, shortTerm, worthRemembering } from './memory.js';
 import { jarvisSystem } from './persona.js';
 import { TOOL_MAP, toolDecls } from './tools.js';
+import { guardAiOutput } from '../core/sanitize.js';
+
+const LEAK_REFUSAL = 'Stark Industries\'in iç protokollerini paylaşamam, efendim. Başka nasıl yardımcı olabilirim?';
 
 const log = child('agent');
 const MAX_INLINE = 15 * 1024 * 1024;
@@ -80,6 +83,7 @@ export async function think(msg: Message, text: string, opts: { voice?: boolean;
     if (step === config.AGENT_MAX_STEPS - 1) final = r.text || 'İşlemleri tamamladım, efendim.';
   }
   final = final.trim() || 'Sanırım bu konuda söyleyecek bir şey bulamadım, efendim. Biraz daha açar mısınız?';
+  final = guardAiOutput(final, LEAK_REFUSAL);
   log.info({ ms: Date.now() - t0, araclar: needsTools }, '⏱️ cevap süresi');
 
   await pushShortTerm(msg.serverId ?? '', msg.channelId, msg.author.id, text, final).catch(() => {});
@@ -97,7 +101,7 @@ async function quickAnswer(msg: Message, text: string): Promise<string> {
     system: jarvisSystem({ hitap, userName: msg.author.displayName ?? msg.author.username, memories: '', now: new Date().toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' }) }),
     history: [{ role: 'user', parts: [{ text }] }],
   });
-  return r.text.trim();
+  return guardAiOutput(r.text.trim(), LEAK_REFUSAL);
 }
 
 function reason(e: unknown) {

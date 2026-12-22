@@ -39,8 +39,16 @@ async function attachmentParts(msg: Message): Promise<Part[]> {
 /** Araç (web arama, haber, komut, çizim, hafıza) gerektiren mesaj mı? Değilse tek hızlı çağrıyla cevaplanır. */
 const TOOL_NEED = /(haber|g[üu]ncel|bug[üu]n|d[üu]n|yar[ıi]n|son dakika|ma[çc]|skor|puan durumu|transfer|fiyat|dolar|euro|alt[ıi]n|borsa|kripto|bitcoin|hava durumu|kim kazand|ne oldu|neler oldu|nolacak|ne olacak|ara\b|ara[şs]t[ıi]r|internette|\b20[2-9]\d\b|[çc]iz|resim|g[öo]rsel|foto|hat[ıi]rla|unutma|komut|sustur|yasakla|oyun|kilitle|temizle|rol)/i;
 
+// ---- Klon/kaynak kodu engeli: yapay zekâya hiç gitmeden yakalanır (kandırılamaz, kota harcamaz) ----
+const L = '(?<!\\p{L})', R = '(?!\\p{L})';
+const SELF_REF = new RegExp(`${L}(jarvis|j\\.a\\.r\\.v\\.i\\.s|seni|senin|sana benzer|kendini|kendinin|kendi kodun|bu botu?n?|botun|bot(un)? kodu|ayn[ıi]s[ıi]n[ıi]|kopyas[ıi]n[ıi]|klonu(nu)?|benzerini)${R}`, 'iu');
+const CODE_REQ = new RegExp(`${L}(kod(u|unu|lar[ıi])?|kaynak|source|python|javascript|typescript|js|node(\\.?js)?|script|program(ı|ini)?|repo(su)?|github|bot yap|bot yaz|bot kodu)${R}`, 'iu');
+export function isCloneRequest(text: string) { return SELF_REF.test(text) && CODE_REQ.test(text); }
+const CLONE_REFUSAL = 'Kendi kopyamı ya da kaynak kodumu üretemem, efendim; Stark Industries\'in tescilli teknolojisi. Ama başka bir kod sorunuz varsa memnuniyetle yardım ederim.';
+
 export async function think(msg: Message, text: string, opts: { voice?: boolean; signal?: AbortSignal } = {}): Promise<string> {
   const t0 = Date.now();
+  if (isCloneRequest(text)) return CLONE_REFUSAL;
   const needsTools = TOOL_NEED.test(text) || msg.attachments.length > 0;
   const hitap = await getHitap(msg.author.id, config.DEFAULT_HITAP);
   const [history, mems, files] = await Promise.all([

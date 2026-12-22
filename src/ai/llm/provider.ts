@@ -43,18 +43,19 @@ function thinkingFor(model: string, level = config.AI_THINKING): Record<string, 
   return undefined;
 }
 
-const retryable = (e: unknown) => /429|500|502|503|504|UNAVAILABLE|RESOURCE_EXHAUSTED|DEADLINE|timeout|fetch failed|ECONNRESET|overloaded/i.test(String((e as Error)?.message ?? e));
+// Zaman aşımında tekrar DENEME (kullanıcıyı daha da bekletir); sadece anlık yoğunlukta kısa bir tekrar
+const retryable = (e: unknown) => /429|500|502|503|UNAVAILABLE|RESOURCE_EXHAUSTED|fetch failed|ECONNRESET|overloaded/i.test(String((e as Error)?.message ?? e));
 const thinkingRejected = (e: unknown) => /thinking/i.test(String((e as Error)?.message ?? e));
 
 /** Geçici hatalarda (kota anlık dolması, sunucu yoğunluğu, zaman aşımı) kısa beklemeyle yeniden dener */
-async function withRetry<T>(fn: (attempt: number) => Promise<T>, tries = 3): Promise<T> {
+async function withRetry<T>(fn: (attempt: number) => Promise<T>, tries = 2): Promise<T> {
   let last: unknown;
   for (let i = 0; i < tries; i++) {
     try { return await fn(i); } catch (e) {
       last = e;
-      if ((e as Error)?.name === 'AbortError' && i === tries - 1) break;
+      if ((e as Error)?.name === 'AbortError' || /abort|timeout/i.test(String((e as Error)?.message))) break;
       if (!retryable(e) && !thinkingRejected(e)) break;
-      await new Promise((r) => setTimeout(r, [600, 1800, 4000][i] ?? 4000));
+      await new Promise((r) => setTimeout(r, 700));
     }
   }
   throw last;

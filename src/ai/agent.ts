@@ -33,13 +33,18 @@ async function attachmentParts(msg: Message): Promise<Part[]> {
   return parts;
 }
 
+/** Araç (web arama, haber, komut, çizim, hafıza) gerektiren mesaj mı? Değilse tek hızlı çağrıyla cevaplanır. */
+const TOOL_NEED = /(haber|g[üu]ncel|bug[üu]n|d[üu]n|yar[ıi]n|son dakika|ma[çc]|skor|puan durumu|transfer|fiyat|dolar|euro|alt[ıi]n|borsa|kripto|bitcoin|hava durumu|kim kazand|ne oldu|neler oldu|nolacak|ne olacak|ara\b|ara[şs]t[ıi]r|internette|\b20[2-9]\d\b|[çc]iz|resim|g[öo]rsel|foto|hat[ıi]rla|unutma|komut|sustur|yasakla|oyun|kilitle|temizle|rol)/i;
+
 export async function think(msg: Message, text: string, opts: { voice?: boolean; signal?: AbortSignal } = {}): Promise<string> {
+  const t0 = Date.now();
+  const needsTools = TOOL_NEED.test(text) || msg.attachments.length > 0;
   const hitap = await getHitap(msg.author.id, config.DEFAULT_HITAP);
   const [history, mems, files] = await Promise.all([
     shortTerm(msg.serverId ?? '', msg.channelId, msg.author.id),
     // hafıza araması cevabı geciktirmesin: kısa mesajlarda atla, uzunlarda en fazla 1,5 sn bekle
-    text.length >= 20
-      ? Promise.race([recall(text, msg.author.id, msg.serverId, 6).catch(() => []), new Promise<[]>((r) => setTimeout(() => r([]), 1500))])
+    text.length >= 40
+      ? Promise.race([recall(text, msg.author.id, msg.serverId, 6).catch(() => []), new Promise<[]>((r) => setTimeout(() => r([]), 700))])
       : Promise.resolve([]),
     opts.voice ? Promise.resolve([]) : attachmentParts(msg),
   ]);
@@ -53,7 +58,13 @@ export async function think(msg: Message, text: string, opts: { voice?: boolean;
 
   let final = '';
   for (let step = 0; step < config.AGENT_MAX_STEPS; step++) {
-    const r = await llm().chat({ system, history: turns, tools: toolDecls(), model: opts.voice ? config.GEMINI_FAST_MODEL : config.GEMINI_CHAT_MODEL, signal: opts.signal, temperature: 0.7 });
+    // Araç gerekmiyorsa: en hızlı model, araç listesi yok → tek çağrı
+    const r = await llm().chat({
+      system, history: turns, signal: opts.signal, temperature: 0.7,
+      tools: needsTools ? toolDecls() : undefined,
+      model: needsTools && !opts.voice ? config.GEMINI_CHAT_MODEL : config.GEMINI_FAST_MODEL,
+      maxTokens: needsTools ? undefined : 700,
+    });
     if (!r.toolCalls.length) { final = r.text; break; }
     if (r.content) turns.push(r.content);
     const results = await Promise.all(r.toolCalls.map(async (c) => {
@@ -69,6 +80,7 @@ export async function think(msg: Message, text: string, opts: { voice?: boolean;
     if (step === config.AGENT_MAX_STEPS - 1) final = r.text || 'İşlemleri tamamladım, efendim.';
   }
   final = final.trim() || 'Sanırım bu konuda söyleyecek bir şey bulamadım, efendim. Biraz daha açar mısınız?';
+  log.info({ ms: Date.now() - t0, araclar: needsTools }, '⏱️ cevap süresi');
 
   await pushShortTerm(msg.serverId ?? '', msg.channelId, msg.author.id, text, final).catch(() => {});
   if (worthRemembering(text)) {

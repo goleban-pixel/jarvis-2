@@ -37,9 +37,10 @@ const schema = z.object({
   GEMINI_IMAGE_EDIT_MODEL: z.string().default('gemini-3.1-flash-image'),
   EMBED_DIM: z.coerce.number().default(768),
   AGENT_MAX_STEPS: z.coerce.number().default(3),
+  /** düşünme seviyesi; hız için 'minimal' (desteklemeyen model olursa otomatik kapanır) */
   /** Gemini 3 'düşünme' seviyesi: minimal | low | medium | high — düşük = çok daha hızlı cevap */
-  AI_THINKING: z.string().default('low'),
-  AI_TIMEOUT_MS: z.coerce.number().default(25_000),
+  AI_THINKING: z.string().default('minimal'),
+  AI_TIMEOUT_MS: z.coerce.number().default(15_000),
 
   // --- Görsel ---
   IMAGE_PROVIDER: z.enum(['imagen', 'flux', 'cloudflare']).default('imagen'),

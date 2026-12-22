@@ -76,7 +76,35 @@ class ElevenLabsTTS implements TTS {
   close() { /* bağlantısız */ }
 }
 
-export const createTTS = (): TTS => (config.TTS_PROVIDER === 'elevenlabs' ? new ElevenLabsTTS() : new CartesiaTTS());
+/** Gemini TTS — ek anahtar gerektirmez (GEMINI_API_KEY). Cümle başına çağrılır; 24 kHz PCM döner. */
+class GeminiTTS implements TTS {
+  async *synth(text: string, signal: AbortSignal): AsyncGenerator<Buffer> {
+    const { llm } = await import('../ai/llm/provider.js');
+    const r = await llm().raw().models.generateContent({
+      model: config.GEMINI_TTS_MODEL,
+      contents: [{ role: 'user', parts: [{ text: `Sakin, kendinden emin, hafif İngiliz uşağı zarafetinde, doğal Türkçe konuş: ${text}` }] }],
+      config: {
+        responseModalities: ['AUDIO'],
+        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: config.GEMINI_TTS_VOICE } } },
+        abortSignal: signal,
+      },
+    });
+    const part = r.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
+    if (!part?.inlineData?.data) throw new Error('Gemini TTS ses döndürmedi');
+    const pcm = Buffer.from(part.inlineData.data, 'base64');
+    const rate = Number(/rate=(\d+)/.exec(part.inlineData.mimeType ?? '')?.[1] ?? TTS_RATE);
+    // farklı örnekleme hızı gelirse basit doğrusal yeniden örnekleme (24 kHz'e)
+    if (rate === TTS_RATE) { yield pcm; return; }
+    const src = new Int16Array(pcm.buffer, pcm.byteOffset, Math.floor(pcm.byteLength / 2));
+    const out = new Int16Array(Math.floor((src.length * TTS_RATE) / rate));
+    for (let i = 0; i < out.length; i++) out[i] = src[Math.min(src.length - 1, Math.floor((i * rate) / TTS_RATE))];
+    yield Buffer.from(out.buffer);
+  }
+  close() { /* bağlantısız */ }
+}
+
+export const createTTS = (): TTS =>
+  config.TTS_PROVIDER === 'elevenlabs' ? new ElevenLabsTTS() : config.TTS_PROVIDER === 'cartesia' ? new CartesiaTTS() : new GeminiTTS();
 
 /** LLM akışını cümlelere böler → ilk cümle hazır olur olmaz seslendirmeye başlanır */
 export async function* sentences(stream: AsyncIterable<string>): AsyncGenerator<string> {

@@ -95,13 +95,14 @@ export interface Channel {
 export interface PermissionOverwrite {
   id: string; // rol veya kullanıcı id
   type: 'role' | 'member';
-  allow: string[];
-  deny: string[];
+  allow: string; // bitfield (sayısal string)
+  deny: string;
 }
 
 export interface VoiceState {
   serverId: string;
   userId: string;
+  connectionId?: string; // TEBHOS: her ses bağlantısının kimliği
   channelId: string | null; // null = ayrıldı
   selfMute?: boolean;
   selfDeaf?: boolean;
@@ -126,6 +127,10 @@ export interface GatewayEvents {
   banAdd: { serverId: string; user: User; reason?: string };
   banRemove: { serverId: string; user: User };
   voiceStateUpdate: VoiceState;
+  /** op 4 isteğine TEBHOS'un cevabı: LiveKit adresi + token (+ uçtan uca şifreleme anahtarı) */
+  voiceServerUpdate: { serverId: string; channelId: string; connectionId: string; endpoint: string; token: string; e2eeKey?: string };
+  /** op 12: ses odasına giriş reddi */
+  voiceReject: { code: string; message?: string };
   interactionCreate: Interaction;
   serverCreate: { id: string; name: string; ownerId?: string };
   raw: { t: string; d: unknown };

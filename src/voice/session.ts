@@ -13,7 +13,7 @@
  *    yanıttan sonraki 20 sn "sohbet penceresi" boyunca uyandırma kelimesi gerekmez.
  */
 import {
-  AudioFrame, AudioSource, AudioStream, LocalAudioTrack, Room, RoomEvent, TrackKind, TrackPublishOptions, TrackSource,
+  AudioFrame, AudioSource, AudioStream, EncryptionType, LocalAudioTrack, Room, RoomEvent, TrackKind, TrackPublishOptions, TrackSource,
   type RemoteParticipant, type RemoteTrack,
 } from '@livekit/rtc-node';
 import { config } from '../config.js';
@@ -24,7 +24,6 @@ import { jarvisSystem } from '../ai/persona.js';
 import { child } from '../core/logger.js';
 import { getHitap } from '../core/settings.js';
 import { norm, sleep } from '../core/util.js';
-import { rest } from '../tebhos/rest.js';
 import type { Message } from '../tebhos/types.js';
 import { DeepgramStream } from './stt.js';
 import { createTTS, sentences, TTS_RATE, type TTS } from './tts.js';
@@ -46,21 +45,27 @@ export class VoiceSession {
   private queue: Promise<void> = Promise.resolve();
   public readonly startedAt = Date.now();
 
-  constructor(public serverId: string, public channelId: string) {}
+  public readonly connectionId: string;
+
+  constructor(public serverId: string, public channelId: string, private grant: { endpoint: string; token: string; connectionId: string; e2eeKey?: string }, public textChannelId?: string) {
+    this.connectionId = grant.connectionId;
+  }
 
   async start() {
-    const { url, token } = await rest.voiceJoin(this.serverId, this.channelId);
+    const { endpoint: url, token, e2eeKey } = this.grant;
     this.room.on(RoomEvent.TrackSubscribed, (track: RemoteTrack, _pub, p: RemoteParticipant) => {
       if (track.kind === TrackKind.KIND_AUDIO) this.listen(p, track);
     });
     this.room.on(RoomEvent.TrackUnsubscribed, (_t, _pub, p: RemoteParticipant) => this.unlisten(p.identity));
     this.room.on(RoomEvent.ParticipantDisconnected, (p: RemoteParticipant) => this.unlisten(p.identity));
     this.room.on(RoomEvent.Disconnected, () => log.warn({ server: this.serverId }, 'LiveKit bağlantısı koptu'));
-    await this.room.connect(url, token, { autoSubscribe: true, dynacast: true });
+    await this.room.connect(url, token, {
+      autoSubscribe: true, dynacast: false,
+      // TEBHOS ses odaları uçtan uca şifreli olabilir: anahtar geldiyse hem dinleme hem konuşma şifrelenir
+      ...(e2eeKey ? { encryption: { encryptionType: EncryptionType.GCM, keyProviderOptions: { sharedKey: new TextEncoder().encode(e2eeKey) } } } : {}),
+    });
     const track = LocalAudioTrack.createAudioTrack('jarvis-voice', this.source);
-    const opts = new TrackPublishOptions();
-    opts.source = TrackSource.SOURCE_MICROPHONE;
-    await this.room.localParticipant!.publishTrack(track, opts);
+    await this.room.localParticipant!.publishTrack(track, new TrackPublishOptions({ source: TrackSource.SOURCE_MICROPHONE, dtx: false, red: false }));
     log.info({ server: this.serverId, channel: this.channelId }, '🎙️ sesli kanala katıldım');
     void this.say(`Sistemler çevrimiçi. Dinliyorum.`);
   }
@@ -70,7 +75,7 @@ export class VoiceSession {
     if (!config.DEEPGRAM_API_KEY) { log.warn('DEEPGRAM_API_KEY yok — STT kapalı'); return; }
     this.names.set(p.identity, p.name || p.identity);
     const stt = new DeepgramStream(p.identity, 16000);
-    const stream = new AudioStream(track, 16000, 1);
+    const stream = new AudioStream(track, { sampleRate: 16000, numChannels: 1 });
     let alive = true;
     (async () => {
       for await (const frame of stream as unknown as AsyncIterable<AudioFrame>) {

@@ -12,6 +12,7 @@
  */
 import { createCase } from '../core/cases.js';
 import { hasPerms } from '../core/permissions.js';
+import { BIT, mergeOverwrite } from '../tebhos/perms.js';
 import { q } from '../core/db.js';
 import { child } from '../core/logger.js';
 import { K, redis } from '../core/redis.js';
@@ -100,12 +101,12 @@ export async function lockdown(serverId: string, trigger: string, by: string, st
   if (!ok) return false;
   log.warn({ serverId, trigger, stats }, '🔒 KİLİT MODU');
   const channels = (await rest.channels(serverId)).filter((c) => c.type === 'text');
-  const backup: Record<string, { allow: string[]; deny: string[] } | null> = {};
+  const backup: Record<string, { allow: string; deny: string } | null> = {};
   await Promise.all(channels.map(async (c) => {
     const prev = c.overwrites?.find((o) => o.id === serverId && o.type === 'role');
     backup[c.id] = prev ? { allow: prev.allow, deny: prev.deny } : null;
-    const deny = [...new Set([...(prev?.deny ?? []), 'SEND_MESSAGES', 'ADD_REACTIONS', 'CREATE_INVITE'])];
-    await rest.setOverwrite(c.id, { id: serverId, type: 'role', allow: (prev?.allow ?? []).filter((p) => !deny.includes(p)), deny }, `Kilit modu: ${trigger}`).catch((e) => log.warn({ ch: c.id, err: e.message }, 'izin değiştirilemedi'));
+    const next = mergeOverwrite(prev, { deny: BIT.SEND_MESSAGES | BIT.ADD_REACTIONS | BIT.CREATE_INVITE });
+    await rest.setOverwrite(c.id, { id: serverId, type: 'role', ...next }, `Kilit modu: ${trigger}`).catch((e) => log.warn({ ch: c.id, err: e.message }, 'izin değiştirilemedi'));
   }));
   await redis.set(K.lockdown(serverId), JSON.stringify(backup), 'EX', minutes * 60 + 300);
   const { rows } = await q(`INSERT INTO raid_incidents (server_id, trigger, stats) VALUES ($1,$2,$3) RETURNING id`, [serverId, trigger, JSON.stringify(stats)]);
@@ -124,7 +125,7 @@ export async function lockdown(serverId: string, trigger: string, by: string, st
 export async function unlock(serverId: string, by: string) {
   const raw = await redis.get(K.lockdown(serverId));
   if (!raw) return false;
-  const backup = JSON.parse(raw) as Record<string, { allow: string[]; deny: string[] } | null>;
+  const backup = JSON.parse(raw) as Record<string, { allow: string; deny: string } | null>;
   await Promise.all(Object.entries(backup).map(([ch, prev]) =>
     (prev ? rest.setOverwrite(ch, { id: serverId, type: 'role', ...prev }, 'Kilit modu bitti') : rest.deleteOverwrite(ch, serverId)).catch(() => {})));
   await redis.del(K.lockdown(serverId));

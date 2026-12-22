@@ -16,10 +16,10 @@ const role = config.ROLE;
 const state = { gatewayLatency: -1, startedAt: Date.now() };
 
 async function startGateway() {
-  const [{ Gateway }, { registry }, dispatcher, { routeNaturalLanguage }, { chatReply }, antiRaid, linkGuard, games, { audit }, { startBlacklistSync }, { voiceLocation }, { rest }, { embed }, { CATEGORIES }] = await Promise.all([
+  const [{ Gateway }, { registry }, dispatcher, { routeNaturalLanguage }, { chatReply }, antiRaid, linkGuard, games, { audit }, { startBlacklistSync }, , { rest }, { embed }, { CATEGORIES }] = await Promise.all([
     import('./tebhos/gateway.js'), import('./commands/registry.js'), import('./commands/dispatcher.js'), import('./commands/nlRouter.js'),
     import('./ai/agent.js'), import('./security/antiRaid.js'), import('./security/linkGuard.js'), import('./games/manager.js'),
-    import('./logging/audit.js'), import('./security/blacklistSync.js'), import('./voice/control.js'), import('./tebhos/rest.js'),
+    import('./logging/audit.js'), import('./security/blacklistSync.js'), Promise.resolve(null), import('./tebhos/rest.js'),
     import('./tebhos/embed.js'), import('./commands/types.js'),
   ]);
 
@@ -61,14 +61,13 @@ async function startGateway() {
     }
   });
 
-  gw.on('voiceStateUpdate', (v) => {
-    const k = `${v.serverId}:${v.userId}`;
-    if (v.channelId) voiceLocation.set(k, v.channelId); else voiceLocation.delete(k);
-  });
+  // Ses: TEBHOS op 4 / VOICE_SERVER_UPDATE akışı gateway ile aynı süreçte
+  const { voiceManager } = await import('./voice/control.js');
+  voiceManager.attach(gw);
 
   startBlacklistSync();
   gw.connect();
-  return () => gw.close();
+  return async () => { await voiceManager.shutdown().catch(() => {}); gw.close(); };
 }
 
 async function main() {
@@ -83,10 +82,8 @@ async function main() {
     const w = startImageWorker();
     stops.push(() => w.close());
   }
-  if (role === 'all' || role === 'voice-worker') {
-    if (config.DEEPGRAM_API_KEY) (await import('./voice/control.js')).startVoiceWorker();
-    else logger.warn('DEEPGRAM_API_KEY yok → ses işçisi başlatılmadı');
-  }
+  if (role === 'voice-worker') logger.warn('Ses artık gateway süreciyle birlikte çalışıyor (TEBHOS op 4); ayrı voice-worker gerekmez.');
+  if (!config.DEEPGRAM_API_KEY) logger.warn('DEEPGRAM_API_KEY yok → sesli sohbet kapalı');
 
   // Sağlık ucu (Render/Docker/K8s için)
   createServer(async (req, res) => {

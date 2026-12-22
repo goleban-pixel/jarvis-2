@@ -2,6 +2,7 @@ import { createCase } from '../../core/cases.js';
 import { fmtDuration } from '../../core/util.js';
 import { COLORS, embed } from '../../tebhos/embed.js';
 import { rest } from '../../tebhos/rest.js';
+import { BIT, mergeOverwrite } from '../../tebhos/perms.js';
 import type { CommandContext, CommandModule } from '../types.js';
 import { UserError } from '../types.js';
 
@@ -116,7 +117,8 @@ export const commands: CommandModule[] = [
     },
     async run(ctx) {
       const ch = ctx.args.kanal ?? ctx.channelId;
-      await rest.setOverwrite(ch, { id: ctx.serverId!, type: 'role', allow: [], deny: ['SEND_MESSAGES'] }, `Kilitleyen: ${ctx.author.username}`);
+      const prev = (await rest.getChannel(ch)).overwrites?.find((o) => o.id === ctx.serverId);
+      await rest.setOverwrite(ch, { id: ctx.serverId!, type: 'role', ...mergeOverwrite(prev, { deny: BIT.SEND_MESSAGES }) }, `Kilitleyen: ${ctx.author.username}`);
       await createCase({ serverId: ctx.serverId!, action: 'lock', moderatorId: ctx.author.id, reason: `kanal ${ch}`, via: ctx.via });
       return ctx.reply(`🔒 <#${ch}> kilitlendi, ${ctx.hitap.toLocaleLowerCase('tr-TR')}.`);
     },
@@ -129,7 +131,8 @@ export const commands: CommandModule[] = [
     },
     async run(ctx) {
       const ch = ctx.args.kanal ?? ctx.channelId;
-      await rest.deleteOverwrite(ch, ctx.serverId!);
+      const prev = (await rest.getChannel(ch)).overwrites?.find((o) => o.id === ctx.serverId);
+      await rest.setOverwrite(ch, { id: ctx.serverId!, type: 'role', ...mergeOverwrite(prev, { clear: BIT.SEND_MESSAGES }) }, `Kilidi açan: ${ctx.author.username}`);
       return ctx.reply(`🔓 <#${ch}> tekrar yazışmaya açık.`);
     },
   },

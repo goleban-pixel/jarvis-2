@@ -1,26 +1,41 @@
 import { config } from '../../config.js';
-import { requestJoin, requestLeave, voiceLocation, voiceStatus } from '../../voice/control.js';
+import { voiceLocation, voiceManager } from '../../voice/control.js';
 import type { CommandModule } from '../types.js';
 import { UserError } from '../types.js';
 
+function voiceReady() {
+  if (!config.DEEPGRAM_API_KEY) throw new UserError('Sesli sohbet için yöneticinin Render\'a DEEPGRAM_API_KEY eklemesi gerekiyor.');
+  if (config.TTS_PROVIDER === 'gemini' && !config.GEMINI_API_KEY) throw new UserError('Seslendirme için GEMINI_API_KEY gerekli.');
+}
+
 export const commands: CommandModule[] = [
   {
-    meta: { name: 'katil', aliases: ['gel', 'join', 'sese-gel', 'katıl'], category: 'muzik', description: 'Jarvis bulunduğunuz sesli kanala katılır ve sesli sohbet başlar',
-      keywords: ['sese gel', 'sesli kanala gel', 'konuşalım'], args: [{ name: 'kanal', type: 'channel', description: 'Ses kanalı (varsayılan: bulunduğunuz)' }], serverOnly: true, cooldownMs: 5000 },
+    meta: {
+      name: 'katil', aliases: ['gel', 'join', 'sese-gel', 'katıl', 'sesegel'], category: 'muzik',
+      description: 'Jarvis bulunduğunuz (ya da belirttiğiniz) sesli kanala girer ve sesli sohbet başlar — yalnızca yetkililer',
+      keywords: ['sese gel', 'sesli kanala gel', 'sesli sohbete gel', 'konuşalım'],
+      args: [{ name: 'kanal', type: 'channel', description: 'Ses kanalı (varsayılan: bulunduğunuz)' }],
+      permissions: ['MODERATE_MEMBERS'], serverOnly: true, cooldownMs: 5000,
+    },
     async run(ctx) {
-      if (!config.DEEPGRAM_API_KEY || !(config.CARTESIA_API_KEY || config.ELEVENLABS_API_KEY)) throw new UserError('Ses modülü için DEEPGRAM_API_KEY ve bir TTS anahtarı (CARTESIA/ELEVENLABS) gerekli.');
+      voiceReady();
       const ch = ctx.args.kanal ?? voiceLocation.get(`${ctx.serverId}:${ctx.author.id}`);
-      if (!ch) throw new UserError('Önce bir sesli kanala girin ya da kanalı belirtin.');
-      await requestJoin(ctx.serverId!, ch, ctx.author.id);
-      return ctx.reply(`🎙️ <#${ch}> kanalına geliyorum. Kalabalıkta "${config.VOICE_WAKE_WORD}" diye seslenin.`);
+      if (!ch) throw new UserError('Önce bir sesli kanala girin ya da kanalı belirtin: `!jarvis katil #kanal`');
+      await ctx.reply('🎙️ Sesli kanala bağlanıyorum…');
+      try { await voiceManager.join(ctx.serverId!, ch, ctx.channelId); } catch (e) { throw new UserError((e as Error).message); }
+      return ctx.reply(`✅ <#${ch}> kanalındayım. Sorunuzu sesli sorun; kalabalıksa cümleye **"${config.VOICE_WAKE_WORD}"** diye başlayın. Ben konuşurken araya girerseniz susarım.`);
     },
   },
   {
-    meta: { name: 'ayril', aliases: ['leave', 'cik', 'sesten-cik', 'ayrıl'], category: 'muzik', description: 'Sesli kanaldan ayrılır', serverOnly: true },
-    async run(ctx) { await requestLeave(ctx.serverId!); return ctx.reply('👋 Sesli kanaldan ayrılıyorum.'); },
+    meta: { name: 'ayril', aliases: ['leave', 'cik', 'sesten-cik', 'ayrıl', 'sestencik'], category: 'muzik', description: 'Sesli kanaldan ayrılır — yalnızca yetkililer',
+      keywords: ['sesten çık', 'sesli kanaldan çık'], permissions: ['MODERATE_MEMBERS'], serverOnly: true },
+    async run(ctx) {
+      if (!voiceManager.status(ctx.serverId!)) throw new UserError('Şu an sesli kanalda değilim.');
+      await voiceManager.leave(ctx.serverId!);
+    },
   },
   {
     meta: { name: 'ses-durum', aliases: ['voicestatus'], category: 'muzik', description: 'Ses oturumu durumu', serverOnly: true },
-    async run(ctx) { const s = await voiceStatus(ctx.serverId!); return ctx.reply(s ? `🟢 Aktif: <#${s.split(':').pop()}> (işçi ${s.split(':')[0]})` : '⚪ Sesli kanalda değilim.'); },
+    async run(ctx) { const ch = voiceManager.status(ctx.serverId!); return ctx.reply(ch ? `🟢 <#${ch}> kanalındayım.` : '⚪ Sesli kanalda değilim.'); },
   },
 ];

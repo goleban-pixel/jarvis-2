@@ -4,7 +4,9 @@
   "description": "J.A.R.V.I.S. — TEBHOS için çok modlu yapay zeka asistanı, 1000+ komut ve 1000+ oyun motoru",
   "type": "module",
   "main": "dist/src/index.js",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsx scripts/build-manifest.ts && tsc -p tsconfig.json && node scripts/copy-data.mjs",
@@ -20,7 +22,7 @@
   },
   "dependencies": {
     "@google/genai": "^1.30.0",
-    "@livekit/rtc-node": "^0.13.0",
+    "@livekit/rtc-node": "^1.2.4",
     "bullmq": "^5.34.0",
     "chess.js": "^1.0.0",
     "dotenv": "^16.4.5",

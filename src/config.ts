@@ -57,7 +57,9 @@ const schema = z.object({
   // --- Ses ---
   DEEPGRAM_API_KEY: z.string().optional(),
   STT_LANGUAGE: z.string().default('tr'),
-  TTS_PROVIDER: z.enum(['cartesia', 'elevenlabs']).default('cartesia'),
+  TTS_PROVIDER: z.enum(['gemini', 'cartesia', 'elevenlabs']).default('gemini'),
+  GEMINI_TTS_MODEL: z.string().default('gemini-3.8-flash-lite-tts'),
+  GEMINI_TTS_VOICE: z.string().default('Charon'),
   CARTESIA_API_KEY: z.string().optional(),
   CARTESIA_VOICE_ID: z.string().optional(),
   CARTESIA_MODEL: z.string().default('sonic-2'),

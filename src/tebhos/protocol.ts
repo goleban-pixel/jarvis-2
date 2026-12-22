@@ -19,11 +19,13 @@ export const OP = {
   INVALID_SESSION: 9,
   HELLO: 10,
   HEARTBEAT_ACK: 11,
+  VOICE_REJECT: 12, // TEBHOS: ses odasına giriş reddedildi { code, message }
 } as const;
 
 /** Kalıcı kapanma kodları: tekrar bağlanmanın anlamı yok (token hatalı vb.) */
 export const FATAL_CLOSE_CODES = new Set([4004, 4010, 4011, 4012, 4013, 4014]);
 
+// Gerçek TEBHOS rotaları (docs.tebhos.com; eski Jarvis ve Multiverse Jukebox botlarında doğrulandı)
 export const REST_ROUTES = {
   me: () => `/users/@me`,
   user: (u: string) => `/users/${u}`,
@@ -33,14 +35,13 @@ export const REST_ROUTES = {
   bulkDelete: (ch: string) => `/channels/${ch}/messages/bulk-delete`,
   channel: (ch: string) => `/channels/${ch}`,
   channelPerm: (ch: string, target: string) => `/channels/${ch}/permissions/${target}`,
-  serverChannels: (s: string) => `/servers/${s}/channels`,
-  server: (s: string) => `/servers/${s}`,
-  member: (s: string, u: string) => `/servers/${s}/members/${u}`,
-  memberRole: (s: string, u: string, r: string) => `/servers/${s}/members/${u}/roles/${r}`,
-  ban: (s: string, u: string) => `/servers/${s}/bans/${u}`,
+  serverChannels: (s: string) => `/guilds/${s}/channels`,
+  server: (s: string) => `/guilds/${s}`,
+  roles: (s: string) => `/guilds/${s}/roles`,
+  member: (s: string, u: string) => `/guilds/${s}/members/${u}`,
+  memberRole: (s: string, u: string, r: string) => `/guilds/${s}/members/${u}/roles/${r}`,
+  ban: (s: string, u: string) => `/guilds/${s}/bans/${u}`,
   interactionReply: (id: string, token: string) => `/interactions/${id}/${token}/callback`,
-  voiceJoin: (s: string, ch: string) => `/servers/${s}/voice/${ch}/join`, // → { url, token } (LiveKit)
-  commands: () => `/applications/@me/commands`,
 };
 
 // ---------- Ham → normalleştirilmiş dönüştürücüler ----------
@@ -101,7 +102,7 @@ export function normChannel(c: any): Channel {
     parentId: c.parent_id ?? undefined,
     overwrites: (c.permission_overwrites ?? c.overwrites ?? []).map((o: any) => ({
       id: String(o.id), type: o.type === 1 || o.type === 'member' ? 'member' : 'role',
-      allow: o.allow_list ?? o.allow ?? [], deny: o.deny_list ?? o.deny ?? [],
+      allow: String(o.allow ?? '0'), deny: String(o.deny ?? '0'),
     })),
   };
 }
@@ -125,6 +126,7 @@ export function normVoiceState(d: any): VoiceState {
   return {
     serverId: String(d.server_id ?? d.guild_id),
     userId: String(d.user_id),
+    connectionId: d.connection_id ? String(d.connection_id) : undefined,
     channelId: d.channel_id ? String(d.channel_id) : null,
     selfMute: d.self_mute,
     selfDeaf: d.self_deaf,
@@ -157,6 +159,10 @@ export const EVENT_MAP: Record<string, [keyof GatewayEvents, (d: any) => any]> =
   GUILD_BAN_ADD: ['banAdd', (d) => ({ serverId: String(d.server_id ?? d.guild_id), user: normUser(d.user), reason: d.reason })],
   BAN_REMOVE: ['banRemove', (d) => ({ serverId: String(d.server_id ?? d.guild_id), user: normUser(d.user) })],
   VOICE_STATE_UPDATE: ['voiceStateUpdate', normVoiceState],
+  VOICE_SERVER_UPDATE: ['voiceServerUpdate', (d) => ({
+    serverId: String(d.guild_id ?? d.server_id), channelId: String(d.channel_id), connectionId: String(d.connection_id),
+    endpoint: d.endpoint, token: d.token, e2eeKey: d.e2ee_key ?? undefined,
+  })],
   INTERACTION_CREATE: ['interactionCreate', normInteraction],
   SERVER_CREATE: ['serverCreate', (d) => ({ id: String(d.id), name: d.name, ownerId: d.owner_id })],
   GUILD_CREATE: ['serverCreate', (d) => ({ id: String(d.id), name: d.name, ownerId: d.owner_id })],

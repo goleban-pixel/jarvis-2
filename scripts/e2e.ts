@@ -12,6 +12,7 @@ type Req = { method: string; path: string; body: any };
 const reqs: Req[] = [];
 let msgId = 1000;
 let ws: WebSocket | null = null;
+const gwOps: any[] = [];
 let seq = 0;
 
 const server = createServer((req, res) => {
@@ -24,9 +25,12 @@ const server = createServer((req, res) => {
     reqs.push({ method: req.method!, path, body });
     const j = (o: unknown, code = 200) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
     if (req.method === 'POST' && /\/channels\/[^/]+\/messages$/.test(path)) return j({ id: String(++msgId), channel_id: path.split('/')[2], content: body?.content ?? '', author: { id: 'bot', username: 'Jarvis', bot: true } });
-    if (req.method === 'GET' && /\/servers\/[^/]+\/channels$/.test(path)) return j([{ id: 'c1', type: 0, name: 'genel', permission_overwrites: [] }, { id: 'c2', type: 0, name: 'sohbet', permission_overwrites: [] }, { id: 'v1', type: 2, name: 'Ses' }]);
+    if (req.method === 'GET' && /\/guilds\/[^/]+\/channels$/.test(path)) return j([{ id: 'c1', type: 0, name: 'genel', permission_overwrites: [{ id: 's1', type: 0, allow: '0', deny: '1024' }] }, { id: 'c2', type: 0, name: 'sohbet', permission_overwrites: [] }, { id: 'v1', type: 2, name: 'Ses' }]);
     if (req.method === 'GET' && /\/channels\/[^/]+\/messages/.test(path)) return j([]);
-    if (req.method === 'GET' && /\/members\//.test(path)) return j({ user: { id: path.split('/').pop() }, roles: [], permissions: [] });
+    if (req.method === 'GET' && /^\/channels\/[^/]+$/.test(path)) return j({ id: path.split('/')[2], type: 0, name: 'kanal', permission_overwrites: [] });
+    if (req.method === 'GET' && path === '/guilds/s1/roles') return j([{ id: 's1', permissions: '0' }, { id: 'r_mod', permissions: String((1n << 40n) | (1n << 13n) | (1n << 5n) | (1n << 4n) | (1n << 1n) | (1n << 2n) | (1n << 28n)) }]);
+    if (req.method === 'GET' && path === '/guilds/s1') return j({ id: 's1', name: 'Test', owner_id: 'sahip' });
+    if (req.method === 'GET' && /\/members\//.test(path)) { const u = path.split('/').pop(); return j({ user: { id: u }, roles: u === 'mod' ? ['r_mod'] : [] }); }
     if (req.method === 'POST' && path === '/users/@me/channels') return j({ id: 'dm1' });
     res.writeHead(204); res.end();
   });
@@ -40,6 +44,7 @@ wss.on('connection', (s) => {
   s.on('message', (raw) => {
     const p = JSON.parse(raw.toString());
     if (p.op === 1) s.send(JSON.stringify({ op: 11 }));
+    if (p.op === 4) gwOps.push(p);
     if (p.op === 2) { s.send(JSON.stringify({ op: 0, s: ++seq, t: 'READY', d: { session_id: 'sess', user: { id: 'bot', username: 'Jarvis' }, servers: [{ id: 's1' }] } })); ready(); }
   });
 });
@@ -53,7 +58,7 @@ function say(content: string, o: { user?: string; perms?: string[]; channel?: st
   dispatch('MESSAGE_CREATE', {
     id, channel_id: o.channel ?? 'c1', server_id: 's1', content, timestamp: new Date().toISOString(),
     author: { id: o.user ?? 'u1', username: o.user ?? 'u1', created_at: '2020-01-01T00:00:00Z' },
-    member: { roles: [], permissions_list: o.perms ?? [] }, mentions: (o.mentions ?? []).map((x) => ({ id: x })), attachments: [],
+    member: { roles: o.perms ? ['r_mod'] : [] }, mentions: (o.mentions ?? []).map((x) => ({ id: x })), attachments: [],
   });
   return id;
 }
@@ -82,7 +87,7 @@ let failures = 0;
 
 server.listen(PORT, async () => {
   const bot = spawn('npx', ['tsx', 'src/index.ts'], {
-    env: { ...process.env, TEBHOS_API_URL: `http://localhost:${PORT}`, TEBHOS_GATEWAY_URL: `ws://localhost:${PORT}/gw`, TEBHOS_TOKEN: 'test', ROLE: 'gateway', PORT: '4556', GEMINI_API_KEY: '', PHISHING_FEEDS: 'http://localhost:4555/feed', LOG_LEVEL: 'warn', NODE_ENV: 'production' },
+    env: { ...process.env, TEBHOS_API_URL: `http://localhost:${PORT}`, TEBHOS_GATEWAY_URL: `ws://localhost:${PORT}/gw`, TEBHOS_TOKEN: 'test', ROLE: 'gateway', PORT: '4556', GEMINI_API_KEY: '', PHISHING_FEEDS: 'http://localhost:4555/feed', DEEPGRAM_API_KEY: 'test', TTS_PROVIDER: 'elevenlabs', LOG_LEVEL: 'warn', NODE_ENV: 'production' },
     stdio: ['ignore', 'inherit', 'inherit'], detached: true,
   });
   const killBot = () => { try { process.kill(-bot.pid!, 'SIGTERM'); } catch { /* zaten kapalı */ } };
@@ -105,7 +110,7 @@ server.listen(PORT, async () => {
   m = reqs.length; say('!jarvis yardım'); await expectReply('yardım menüsü (komut sayısı)', m, /Toplam \*\*\d{3,}\*\* komut/);
   m = reqs.length; say('!jarvis yardım sicaklik'); await expectReply('anlık komut araması', m, /c-f|f-c|Sıcaklık/);
   m = reqs.length; say('!jarvis sustur <@u2> 10dk spam', { user: 'u8' }); await expectReply('yetkisiz susturma reddedilir', m, /Yetki/);
-  m = reqs.length; say('!jarvis sustur <@u2> 10dk spam yapıyor', { perms: MOD, user: 'mod' }); await expectReq('yetkili susturma → PATCH timeout', m, (r) => r.method === 'PATCH' && r.path === '/servers/s1/members/u2' && !!r.body?.communication_disabled_until);
+  m = reqs.length; say('!jarvis sustur <@u2> 10dk spam yapıyor', { perms: MOD, user: 'mod' }); await expectReq('yetkili susturma → PATCH timeout', m, (r) => r.method === 'PATCH' && r.path === '/guilds/s1/members/u2' && !!r.body?.communication_disabled_until);
   await expectReply('susturma vaka embed\'i', m, /Vaka #\d+ — Susturuldu/);
   m = reqs.length; say('!jarvis log-kanali <#logs>', { perms: MOD, user: 'mod' }); await expectReply('log kanalı ayarlandı', m, /logs/);
   m = reqs.length; say('free discord nitro gift: https://disc0rd-gift.xyz/claim', { user: 'u3' }); await expectReq('phishing link silindi', m, (r) => r.method === 'DELETE' && /\/channels\/c1\/messages\//.test(r.path));
@@ -140,14 +145,27 @@ server.listen(PORT, async () => {
   // Anti-raid: 10 hızlı katılım → kilit modu
   m = reqs.length;
   for (let i = 0; i < 10; i++) dispatch('MEMBER_JOIN', { server_id: 's1', user: { id: `raider${i}`, username: `r${i}`, created_at: new Date().toISOString() }, roles: [] });
-  await expectReq('baskın → kanallar kilitlendi (PUT permissions)', m, (r) => r.method === 'PUT' && /\/channels\/c1\/permissions\/s1/.test(r.path) && JSON.stringify(r.body).includes('SEND_MESSAGES'), 5000);
+  await expectReq('baskın → kanallar kilitlendi (PUT permissions)', m, (r) => r.method === 'PUT' && /\/channels\/c1\/permissions\/s1/.test(r.path) && (BigInt(r.body.deny) & 2048n) === 2048n && (BigInt(r.body.deny) & 1024n) === 1024n, 5000);
   await expectReq('baskın → acil durum bildirimi', m, (r) => r.path === '/channels/logs/messages' && /BASKIN/.test(text(r)), 5000);
   m = reqs.length; say('!jarvis kilit-modu kapat', { perms: MOD, user: 'mod' }); await expectReply('NL değil, doğrudan komut: kilit-modu kapat', m, /kaldırıldı|Etkin bir kilit/);
 
   // Spam
   m = reqs.length;
   for (let i = 0; i < 9; i++) say(`spam ${i} ${Math.random()}`, { user: 'spammer' });
-  await expectReq('mesaj spam → susturma', m, (r) => r.method === 'PATCH' && r.path === '/servers/s1/members/spammer', 4000);
+  await expectReq('mesaj spam → susturma', m, (r) => r.method === 'PATCH' && r.path === '/guilds/s1/members/spammer', 4000);
+
+  // Ses: yetkisiz reddedilir; yetkili → gateway op 4 gönderilir → VOICE_SERVER_UPDATE ile LiveKit'e bağlanma denenir
+  dispatch('VOICE_STATE_UPDATE', { guild_id: 's1', user_id: 'mod', channel_id: 'v1', connection_id: 'cx1' });
+  dispatch('VOICE_STATE_UPDATE', { guild_id: 's1', user_id: 'u12', channel_id: 'v1', connection_id: 'cx2' });
+  await sleep(200);
+  m = reqs.length; say('!jarvis katil', { user: 'u12' }); await expectReply('sese yetkisiz çağrı reddedilir', m, /Yetki/);
+  m = reqs.length; say('!jarvis katil', { user: 'mod', perms: MOD });
+  const until = Date.now() + 3000; while (Date.now() < until && !gwOps.some((o) => o.d?.channel_id === 'v1')) await sleep(50);
+  const op4 = gwOps.find((o) => o.d?.channel_id === 'v1' && o.d?.guild_id === 's1');
+  console.log(op4 ? '  ✅ yetkili çağırınca gateway op 4 (sese gir) gönderildi' : '  ❌ op 4 gönderilmedi'); if (!op4) failures++;
+  dispatch('VOICE_SERVER_UPDATE', { guild_id: 's1', channel_id: 'v1', connection_id: 'botcx', endpoint: 'wss://127.0.0.1:9', token: 'x' });
+  await expectReply('LiveKit bağlantısı denenip hata düzgün bildirildi', m, /bağlanırken sorun|Ses odasına/, 15000);
+  await expectReq('başarısız bağlantıda op 4 ile odadan çıkış', 0, () => gwOps.some((o) => o.d?.channel_id === null && o.d?.connection_id === 'botcx'), 3000);
 
   // AI kapalıyken sohbet
   m = reqs.length; say('Jarvis, bugün nasılsın?'); await expectReply('AI anahtarı yokken zarif cevap', m, /çevrimdışı/);

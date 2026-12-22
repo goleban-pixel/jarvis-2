@@ -85,6 +85,10 @@ export class Gateway extends EventEmitter {
       case OP.DISPATCH:
         this.dispatch(p.t!, p.d);
         break;
+      case OP.VOICE_REJECT:
+        log.warn({ d: p.d }, 'ses odasına giriş reddedildi');
+        this.emit('voiceReject', { code: String(p.d?.code ?? 'UNKNOWN'), message: p.d?.message });
+        break;
     }
   }
 
@@ -158,9 +162,10 @@ export class Gateway extends EventEmitter {
     setTimeout(() => this.connect(), wait);
   }
 
-  /** Ses kanalı durumunu gateway üzerinden bildirir (TEBHOS gerektiriyorsa) */
-  updateVoiceState(serverId: string, channelId: string | null) {
-    this.send(OP.VOICE_STATE, { server_id: serverId, guild_id: serverId, channel_id: channelId, self_mute: false, self_deaf: false });
+  /** TEBHOS: op 4 ile ses odasına gir (channelId) ya da çık (null + connectionId). Cevap VOICE_SERVER_UPDATE olayıyla gelir. */
+  updateVoiceState(serverId: string, channelId: string | null, connectionId?: string) {
+    if (channelId) this.send(OP.VOICE_STATE, { guild_id: serverId, channel_id: channelId, self_mute: false, self_deaf: false, self_video: false, self_stream: false });
+    else this.send(OP.VOICE_STATE, { guild_id: serverId, channel_id: null, connection_id: connectionId });
   }
 
   close() {

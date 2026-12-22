@@ -162,9 +162,16 @@ export class TebhosRest {
   }
   async getChannel(id: string): Promise<Channel> { return normChannel(await this.request('GET', R.channel(id))); }
   async setOverwrite(channelId: string, o: PermissionOverwrite, reason?: string) {
+    if (o.allow === '0' && o.deny === '0') return this.deleteOverwrite(channelId, o.id);
     return this.request('PUT', R.channelPerm(channelId, o.id), {
       type: o.type === 'member' ? 1 : 0, allow: o.allow, deny: o.deny,
     }, { reason });
+  }
+  async roles(serverId: string): Promise<{ id: string; name: string; permissions: string; position?: number }[]> {
+    return this.request('GET', R.roles(serverId));
+  }
+  async guild(serverId: string): Promise<{ id: string; name: string; owner_id?: string }> {
+    return this.request('GET', R.server(serverId));
   }
   async deleteOverwrite(channelId: string, targetId: string) {
     return this.request('DELETE', R.channelPerm(channelId, targetId));
@@ -173,12 +180,6 @@ export class TebhosRest {
     return this.request('PATCH', R.channel(channelId), { rate_limit_per_user: seconds });
   }
 
-  // ---------- Ses (LiveKit) ----------
-  /** TEBHOS'tan LiveKit oda erişimi ister → { url, token } */
-  async voiceJoin(serverId: string, channelId: string): Promise<{ url: string; token: string }> {
-    const r = await this.request<any>('POST', R.voiceJoin(serverId, channelId));
-    return { url: r.url ?? r.livekit_url, token: r.token ?? r.access_token };
-  }
 }
 
 export const rest = new TebhosRest();

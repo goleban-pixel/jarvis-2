@@ -1,0 +1,120 @@
+/**
+ * J.A.R.V.I.S. OTONOM AJAN DÖNGÜSÜ
+ *  1) Bağlam: hitap + kısa süreli sohbet + vektör hafıza (paralel)
+ *  2) Çok modlu girdi: metin + görsel/ses ekleri (inline)
+ *  3) Döngü: model → (araç çağrıları paralel yürütülür → sonuçlar modele) → … → nihai cevap (en fazla N adım)
+ *  4) Kayıt: kısa süreli hafızaya yaz; anlamlıysa uzun süreli vektör hafızaya ekle
+ */
+import { config } from '../config.js';
+import { child } from '../core/logger.js';
+import { getHitap } from '../core/settings.js';
+import { chunk } from '../core/util.js';
+import { rest } from '../tebhos/rest.js';
+import type { Message } from '../tebhos/types.js';
+import { aiEnabled, llm, type Part, type Turn } from './llm/provider.js';
+import { pushShortTerm, recall, remember, shortTerm, worthRemembering } from './memory.js';
+import { jarvisSystem } from './persona.js';
+import { TOOL_MAP, toolDecls } from './tools.js';
+
+const log = child('agent');
+const MAX_INLINE = 15 * 1024 * 1024;
+
+async function attachmentParts(msg: Message): Promise<Part[]> {
+  const parts: Part[] = [];
+  for (const a of msg.attachments.slice(0, 4)) {
+    const mime = a.contentType ?? '';
+    if (!/^(image|audio|video)\//.test(mime) && mime !== 'application/pdf') continue;
+    if ((a.size ?? 0) > MAX_INLINE) continue;
+    try {
+      const res = await fetch(a.url, { signal: AbortSignal.timeout(15_000) });
+      parts.push({ inlineData: { mimeType: mime, data: Buffer.from(await res.arrayBuffer()).toString('base64') } });
+    } catch (e) { log.warn({ err: (e as Error).message }, 'ek indirilemedi'); }
+  }
+  return parts;
+}
+
+export async function think(msg: Message, text: string, opts: { voice?: boolean; signal?: AbortSignal } = {}): Promise<string> {
+  const hitap = await getHitap(msg.author.id, config.DEFAULT_HITAP);
+  const [history, mems, files] = await Promise.all([
+    shortTerm(msg.serverId ?? '', msg.channelId, msg.author.id),
+    // hafıza araması cevabı geciktirmesin: kısa mesajlarda atla, uzunlarda en fazla 1,5 sn bekle
+    text.length >= 20
+      ? Promise.race([recall(text, msg.author.id, msg.serverId, 6).catch(() => []), new Promise<[]>((r) => setTimeout(() => r([]), 1500))])
+      : Promise.resolve([]),
+    opts.voice ? Promise.resolve([]) : attachmentParts(msg),
+  ]);
+  const system = jarvisSystem({
+    hitap, userName: msg.member?.nickname ?? msg.author.displayName ?? msg.author.username, roles: msg.member?.roles?.slice(0, 10),
+    memories: mems.map((m) => `- (${m.kind}) ${m.content}`).join('\n'),
+    now: new Date().toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' }), voice: opts.voice,
+  });
+  const mentionNote = msg.mentions.length ? `\n[Etiketli kullanıcı ID'leri: ${msg.mentions.join(', ')}]` : '';
+  const turns: Turn[] = [...history, { role: 'user', parts: [{ text: (text || 'Bu eki incele.') + mentionNote }, ...files] }];
+
+  let final = '';
+  for (let step = 0; step < config.AGENT_MAX_STEPS; step++) {
+    const r = await llm().chat({ system, history: turns, tools: toolDecls(), model: opts.voice ? config.GEMINI_FAST_MODEL : config.GEMINI_CHAT_MODEL, signal: opts.signal, temperature: 0.7 });
+    if (!r.toolCalls.length) { final = r.text; break; }
+    if (r.content) turns.push(r.content);
+    const results = await Promise.all(r.toolCalls.map(async (c) => {
+      const tool = TOOL_MAP.get(c.name);
+      const t = Date.now();
+      let response: unknown;
+      try { response = tool ? await tool.run(c.args, { msg, voice: opts.voice }) : { hata: 'bilinmeyen araç' }; }
+      catch (e) { response = { hata: (e as Error).message }; }
+      log.debug({ tool: c.name, ms: Date.now() - t }, 'araç');
+      return { functionResponse: { id: c.id, name: c.name, response: { sonuc: response } } } as Part;
+    }));
+    turns.push({ role: 'user', parts: results });
+    if (step === config.AGENT_MAX_STEPS - 1) final = r.text || 'İşlemleri tamamladım, efendim.';
+  }
+  final = final.trim() || 'Sanırım bu konuda söyleyecek bir şey bulamadım, efendim. Biraz daha açar mısınız?';
+
+  await pushShortTerm(msg.serverId ?? '', msg.channelId, msg.author.id, text, final).catch(() => {});
+  if (worthRemembering(text)) {
+    void remember({ scope: msg.serverId ? 'member' : 'user', userId: msg.author.id, serverId: msg.serverId, content: `Kullanıcı: ${text}\nJarvis: ${final.slice(0, 400)}` });
+  }
+  return final;
+}
+
+/** Ajan başarısız olursa: araçsız, hızlı modelle düz cevap (yedek yol) */
+async function quickAnswer(msg: Message, text: string): Promise<string> {
+  const hitap = await getHitap(msg.author.id, config.DEFAULT_HITAP);
+  const r = await llm().chat({
+    model: config.GEMINI_FAST_MODEL, temperature: 0.6,
+    system: jarvisSystem({ hitap, userName: msg.author.displayName ?? msg.author.username, memories: '', now: new Date().toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' }) }),
+    history: [{ role: 'user', parts: [{ text }] }],
+  });
+  return r.text.trim();
+}
+
+function reason(e: unknown) {
+  const m = String((e as Error)?.message ?? e);
+  if (/API key|PERMISSION_DENIED|401|403/i.test(m)) return 'Yapay zekâ anahtarı geçersiz görünüyor; yöneticinin GEMINI_API_KEY ayarını kontrol etmesi gerekiyor.';
+  if (/429|RESOURCE_EXHAUSTED|quota/i.test(m)) return 'Google\'ın ücretsiz kullanım sınırına takıldım. Bir dakika sonra tekrar sorar mısınız?';
+  if (/404|NOT_FOUND/i.test(m)) return 'Ayarlı yapay zekâ modeli bulunamadı; yöneticinin GEMINI_CHAT_MODEL ayarını güncellemesi gerekiyor.';
+  return 'Google\'ın yapay zekâ servisi şu an cevap vermiyor. Birkaç saniye sonra tekrar sorar mısınız?';
+}
+
+/** Dispatcher'ın sohbet kancası: metin kanalına cevap yazar */
+export async function chatReply(msg: Message, text: string) {
+  if (!aiEnabled()) {
+    await rest.send(msg.channelId, { replyTo: msg.id, content: 'Yapay zeka çekirdeğim şu an çevrimdışı efendim (GEMINI_API_KEY ayarlanmamış). Komutlar için `!jarvis yardım`.' });
+    return;
+  }
+  try {
+    let answer: string;
+    try {
+      answer = await think(msg, text);
+    } catch (e) {
+      log.warn({ err: (e as Error).message }, 'ajan başarısız, hızlı yedek cevaba geçiliyor');
+      answer = await quickAnswer(msg, text);
+      if (!answer) throw e;
+    }
+    const parts = answer.length <= 1900 ? [answer] : chunk([...answer], 1900).map((c) => c.join(''));
+    for (const [i, p] of parts.entries()) await rest.send(msg.channelId, i === 0 ? { content: p, replyTo: msg.id } : p);
+  } catch (e) {
+    log.error({ err: (e as Error).message }, 'ajan hatası');
+    await rest.send(msg.channelId, { replyTo: msg.id, content: reason(e) });
+  }
+}

@@ -42,7 +42,11 @@ const schema = z.object({
   AI_TIMEOUT_MS: z.coerce.number().default(25_000),
 
   // --- Görsel ---
-  IMAGE_PROVIDER: z.enum(['imagen', 'flux']).default('imagen'),
+  IMAGE_PROVIDER: z.enum(['imagen', 'flux', 'cloudflare']).default('imagen'),
+  // Cloudflare Workers AI (günlük ücretsiz kota, kart gerekmez)
+  CF_ACCOUNT_ID: z.string().optional(),
+  CF_API_TOKEN: z.string().optional(),
+  CF_IMAGE_MODEL: z.string().default('@cf/black-forest-labs/flux-1-schnell'),
   IMAGEN_MODEL: z.string().default('gemini-3.1-flash-image'),
   FAL_KEY: z.string().optional(),
   FLUX_MODEL: z.string().default('fal-ai/flux/schnell'),

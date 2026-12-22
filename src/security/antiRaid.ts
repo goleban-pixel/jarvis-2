@@ -69,7 +69,8 @@ export async function onMessage(msg: Message, opts: { toBot?: boolean } = {}): P
   }
 
   const normalized = msg.content.toLowerCase().replace(/\s+/g, ' ').trim();
-  if (normalized.length >= 8) {
+  // Bota yazılan mesajlar toplu kopya sayılmaz: 80 kişi "jarvis nerde" yazınca spam sanılıp silinmesin
+  if (!opts.toBot && normalized.length >= 8) {
     const h = sha1(normalized).slice(0, 16);
     const dup = await hit(redis, K.dupContent(msg.serverId, h), g.dupWindowSec * 1000, msg.author.id);
     if (dup >= g.dupLimit) {

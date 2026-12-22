@@ -112,8 +112,35 @@ function reason(e: unknown) {
   return 'Google\'ın yapay zekâ servisi şu an cevap vermiyor. Birkaç saniye sonra tekrar sorar mısınız?';
 }
 
+// ---- Yoğunluk kontrolü: aynı anda en fazla N yapay zekâ isteği; fazlası sıraya girer ----
+const MAX_PARALLEL = Number(process.env.AI_MAX_PARALLEL ?? 4);
+const MAX_QUEUE = Number(process.env.AI_MAX_QUEUE ?? 25);
+let running = 0;
+const waiters: (() => void)[] = [];
+const lastAsk = new Map<string, number>();
+async function acquire() {
+  if (running < MAX_PARALLEL) { running++; return; }
+  await new Promise<void>((r) => waiters.push(r));
+  running++;
+}
+function release() { running--; waiters.shift()?.(); }
+
 /** Dispatcher'ın sohbet kancası: metin kanalına cevap yazar */
 export async function chatReply(msg: Message, text: string) {
+  // kişi başı: 4 sn içinde ikinci soru yok sayılır (aynı kişinin seri mesajları kuyruğu doldurmasın)
+  const now = Date.now();
+  if (now - (lastAsk.get(msg.author.id) ?? 0) < 4000) return;
+  lastAsk.set(msg.author.id, now);
+  if (lastAsk.size > 5000) lastAsk.clear();
+  if (waiters.length >= MAX_QUEUE) {
+    await rest.send(msg.channelId, { replyTo: msg.id, content: `Şu an ${waiters.length + running} soruyu birden yanıtlıyorum, efendim. Birkaç saniye sonra tekrar sorar mısınız?` }).catch(() => {});
+    return;
+  }
+  await acquire();
+  try { await chatReplyInner(msg, text); } finally { release(); }
+}
+
+async function chatReplyInner(msg: Message, text: string) {
   if (!aiEnabled()) {
     await rest.send(msg.channelId, { replyTo: msg.id, content: 'Yapay zeka çekirdeğim şu an çevrimdışı efendim (GEMINI_API_KEY ayarlanmamış). Komutlar için `!jarvis yardım`.' });
     return;

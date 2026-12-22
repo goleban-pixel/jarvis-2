@@ -31,16 +31,23 @@ const schema = z.object({
 
   // --- Yapay zeka (Gemini varsayılan) ---
   GEMINI_API_KEY: z.string().optional(),
-  GEMINI_CHAT_MODEL: z.string().default('gemini-2.5-flash'),
-  GEMINI_FAST_MODEL: z.string().default('gemini-2.5-flash-lite'),
+  GEMINI_CHAT_MODEL: z.string().default('gemini-3.8-flash'),
+  GEMINI_FAST_MODEL: z.string().default('gemini-3.5-flash-lite'),
   GEMINI_EMBED_MODEL: z.string().default('gemini-embedding-001'),
-  GEMINI_IMAGE_EDIT_MODEL: z.string().default('gemini-2.5-flash-image'),
+  GEMINI_IMAGE_EDIT_MODEL: z.string().default('gemini-3.1-flash-image'),
   EMBED_DIM: z.coerce.number().default(768),
-  AGENT_MAX_STEPS: z.coerce.number().default(6),
+  AGENT_MAX_STEPS: z.coerce.number().default(3),
+  /** Gemini 3 'düşünme' seviyesi: minimal | low | medium | high — düşük = çok daha hızlı cevap */
+  AI_THINKING: z.string().default('low'),
+  AI_TIMEOUT_MS: z.coerce.number().default(25_000),
 
   // --- Görsel ---
-  IMAGE_PROVIDER: z.enum(['imagen', 'flux']).default('imagen'),
-  IMAGEN_MODEL: z.string().default('imagen-4.0-generate-001'),
+  IMAGE_PROVIDER: z.enum(['imagen', 'flux', 'cloudflare']).default('imagen'),
+  // Cloudflare Workers AI (günlük ücretsiz kota, kart gerekmez)
+  CF_ACCOUNT_ID: z.string().optional(),
+  CF_API_TOKEN: z.string().optional(),
+  CF_IMAGE_MODEL: z.string().default('@cf/black-forest-labs/flux-1-schnell'),
+  IMAGEN_MODEL: z.string().default('gemini-3.1-flash-image'),
   FAL_KEY: z.string().optional(),
   FLUX_MODEL: z.string().default('fal-ai/flux/schnell'),
   IMAGE_CONCURRENCY: z.coerce.number().default(3),

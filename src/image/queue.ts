@@ -8,6 +8,7 @@ import { config } from '../config.js';
 import { q } from '../core/db.js';
 import { createRedis, K, redis } from '../core/redis.js';
 import { allow } from '../core/slidingWindow.js';
+import { isOwner } from '../core/permissions.js';
 import { uid } from '../core/util.js';
 
 export interface ImageJob {
@@ -24,8 +25,8 @@ export const imageQueue = () => (queue ??= new Queue<ImageJob>(IMAGE_QUEUE, {
 }));
 
 export async function enqueueImage(j: Omit<ImageJob, 'id'>): Promise<{ ok: true; id: string; position: number } | { ok: false; reason: string }> {
-  if (!(await allow(redis, K.rate('img', j.userId), config.IMAGE_USER_LIMIT_PER_HOUR, 36e5))) {
-    return { ok: false, reason: `Saatlik görsel sınırına (${config.IMAGE_USER_LIMIT_PER_HOUR}) ulaştınız.` };
+  if (!isOwner(j.userId) && !(await allow(redis, K.rate('img', j.userId), config.IMAGE_USER_LIMIT_PER_HOUR, 36e5))) {
+    return { ok: false, reason: `Saatlik görsel sınırınız (${config.IMAGE_USER_LIMIT_PER_HOUR}) doldu; bir saat içinde tekrar deneyebilirsiniz.` };
   }
   const id = uid();
   await q(`INSERT INTO image_jobs (id, server_id, channel_id, user_id, kind, prompt, provider) VALUES ($1,$2,$3,$4,$5,$6,$7)`,

@@ -1,4 +1,5 @@
 import { think } from '../../ai/agent.js';
+import { config } from '../../config.js';
 import { aiEnabled } from '../../ai/llm/provider.js';
 import { forget, remember } from '../../ai/memory.js';
 import { setHitap } from '../../core/settings.js';
@@ -22,7 +23,7 @@ export const commands: CommandModule[] = [
     meta: { name: 'ciz', aliases: ['gorsel', 'resim', 'imagine', 'çiz'], category: 'yapay-zeka', description: 'Metinden görsel üretir (kuyrukta işlenir)', keywords: ['görsel oluştur', 'resim yap', 'çiz'],
       args: [{ name: 'istem', type: 'text', required: true, description: 'Ne çizilsin?' }], cooldownMs: 8000 },
     async run(ctx) {
-      needAI();
+      if (config.IMAGE_PROVIDER === 'imagen') needAI(); // Cloudflare/Flux için Gemini gerekmez
       const m = String(ctx.args.istem).match(/--(16:9|9:16|1:1|4:3|3:4)\b/);
       const prompt = String(ctx.args.istem).replace(/--\S+/g, '').trim();
       const status = await rest.send(ctx.channelId, { replyTo: ctx.message.id, embeds: [embed().desc('⏳ Görsel kuyruğa alındı…').build()] });

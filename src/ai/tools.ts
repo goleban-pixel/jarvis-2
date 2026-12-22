@@ -86,7 +86,9 @@ export const TOOLS: (ToolDecl & { run: ToolFn })[] = [
     parameters: { type: 'object', properties: { istem: { type: 'string' }, oran: { type: 'string', enum: ['1:1', '16:9', '9:16', '4:3', '3:4'] } }, required: ['istem'] },
     async run({ istem, oran }, ctx) {
       const r = await enqueueImage({ kind: 'generate', prompt: String(istem), aspect: oran, userId: ctx.msg.author.id, serverId: ctx.msg.serverId, channelId: ctx.msg.channelId, replyTo: ctx.msg.id });
-      return r.ok ? { kuyrukta: true, sira: r.position } : { hata: r.reason };
+      return r.ok
+        ? { kuyrukta: true, sira: r.position, not: 'Görsel birkaç saniye içinde kanala ayrıca gelecek. Kısaca "çiziyorum" de.' }
+        : { hata: r.reason, not: 'Bu sebebi kullanıcıya AYNEN söyle; aracın devre dışı olduğunu ya da yetkin olmadığını uydurma.' };
     },
   },
 ];

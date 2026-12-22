@@ -187,6 +187,17 @@ export async function handleMessage(msg: Message, botUserId: string) {
     return;
   }
 
+  // 1a) Çizim isteği → yapay zekâya sormadan doğrudan çizim komutuna (hızlı ve hatada gerçek sebebi yazar)
+  const draw = drawPrompt(a.text);
+  if (draw !== null) {
+    const ciz = registry.resolve('ciz');
+    if (ciz) {
+      if (!draw) { await rest.send(msg.channelId, { replyTo: msg.id, content: 'Ne çizmemi istersiniz? Örnek: `Jarvis gün batımında uçan bir kartal çiz`' }); return; }
+      await execute(ciz, { ...base, via: 'nl' }, { args: { istem: draw }, rest: '' });
+      return;
+    }
+  }
+
   // 1b) Sunucuya özel (veri güdümlü) komut
   if (msg.serverId && (await customCommand(msg, first.toLowerCase()))) return;
 
@@ -197,6 +208,17 @@ export async function handleMessage(msg: Message, botUserId: string) {
   }
   // 3) Sohbet / J.A.R.V.I.S. ajanı
   if (hooks.chat) await hooks.chat(msg, a.text);
+}
+
+/** "bana bir kuş çiz", "kedi resmi yap", "uzayda at görseli oluştur" → istem metni; çizim isteği değilse null */
+export function drawPrompt(text: string): string | null {
+  const t = text.trim();
+  // \b Türkçe harflerde (ç, ş, ı...) çalışmaz → Unicode harf sınırları kullanılır
+  const B = '(?<!\\p{L})', E = '(?!\\p{L})';
+  const re = new RegExp(`${B}([çc]iz(er misin|ebilir misin|sene|iver)?|resm[ıi](n[ıi])? yap|resim yap|resim [çc]iz|g[öo]rsel(i|ini)? (olu[şs]tur|yap|[üu]ret)|foto[ğg]raf(ını)? (yap|olu[şs]tur))${E}`, 'iu');
+  if (!re.test(t)) return null;
+  const drop = new RegExp(`${B}(bana|bize|bi|bir|l[üu]tfen|hadi|acaba|m[ıi]s[ıi]n|tane|resmi|g[öo]rseli)${E}`, 'giu');
+  return t.replace(re, ' ').replace(drop, ' ').replace(/[?!.]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 async function customCommand(msg: Message, name: string): Promise<boolean> {

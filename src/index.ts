@@ -100,6 +100,18 @@ async function main() {
     res.end('J.A.R.V.I.S. çevrimiçi.');
   }).listen(config.PORT, () => logger.info({ port: config.PORT }, 'sağlık ucu dinlemede'));
 
+  // Kendini uyanık tutma: Render ücretsiz planı 15 dk dışarıdan istek gelmeyen servisi uyutur.
+  // Render, servisin herkese açık adresini RENDER_EXTERNAL_URL olarak verir; 10 dakikada bir kendimize istek atarız.
+  const selfUrl = process.env.RENDER_EXTERNAL_URL ?? process.env.KEEPALIVE_URL;
+  if (selfUrl && (role === 'all' || role === 'gateway')) {
+    const ping = () => fetch(`${selfUrl.replace(/\/$/, '')}/health`, { signal: AbortSignal.timeout(20_000) })
+      .then((r) => logger.debug({ status: r.status }, 'uyanık tutma'))
+      .catch((e) => logger.warn({ err: (e as Error).message }, 'uyanık tutma isteği başarısız'));
+    setTimeout(ping, 60_000);
+    setInterval(ping, 10 * 60_000);
+    logger.info({ url: selfUrl }, '⏰ kendini uyanık tutma açık (10 dk)');
+  }
+
   const shutdown = async (sig: string) => {
     logger.info({ sig }, 'kapatılıyor…');
     for (const s of stops) await Promise.resolve(s()).catch(() => {});
@@ -109,6 +121,8 @@ async function main() {
   process.once('SIGTERM', () => void shutdown('SIGTERM'));
   process.once('SIGINT', () => void shutdown('SIGINT'));
   process.on('unhandledRejection', (e) => logger.error({ err: e }, 'yakalanmamış söz (promise)'));
+  // Beklenmeyen tek bir hata tüm botu düşürmesin: kaydet ve çalışmaya devam et
+  process.on('uncaughtException', (e) => logger.error({ err: e }, 'yakalanmamış hata — bot çalışmaya devam ediyor'));
 }
 
 main().catch((e) => { logger.fatal({ err: e }, 'önyükleme başarısız'); process.exit(1); });

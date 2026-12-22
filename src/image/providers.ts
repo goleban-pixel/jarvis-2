@@ -75,16 +75,18 @@ const flux: ImageProvider = {
   },
 };
 
-/** Flux İngilizce istemlerde çok daha iyi: Türkçe istemi hızlı modelle çevirir (başarısızsa olduğu gibi kullanır) */
+/** Flux yalnızca İngilizceyi iyi anlar. İstemi ayrıntı kaybetmeden İngilizce bir çizim tarifine çevirir. */
 async function toEnglish(prompt: string): Promise<string> {
-  if (!/[çğıöşüÇĞİÖŞÜ]|\b(ve|bir|ile|gibi|olan|resmi|çiz)\b/i.test(prompt) || !config.GEMINI_API_KEY) return prompt;
+  const turkish = /[çğıöşüÇĞİÖŞÜ]/.test(prompt) || /\b(bir|ve|ile|olan|gibi|araba|kedi|k[öo]pek|gece|g[üu]nd[üu]z|resmi|[çc]iz|renkli|uzay|deniz|da[gğ])\b/i.test(prompt);
+  const english = /\b(the|an?|of|with|in|on|and|at|from)\b/i.test(prompt);
+  if ((english && !turkish) || !config.GEMINI_API_KEY) return prompt;
   try {
     const r = await llm().chat({
-      model: config.GEMINI_FAST_MODEL, temperature: 0.3,
-      system: 'Translate the user\'s image request into one detailed English image-generation prompt. Output only the prompt.',
+      model: config.GEMINI_FAST_MODEL, temperature: 0.2, maxTokens: 300,
+      system: 'You convert image requests (often Turkish) into ONE English prompt for a text-to-image model. Rules: keep EVERY detail the user gave (subject, count, colors, brand/model, camera angle, setting, weather, time of day, lighting, style, mood); put the main subject first; never add new objects, people or text the user did not ask for; if a country or city is mentioned, reflect it in the scenery; end with ", highly detailed, sharp focus". Output only the prompt.',
       history: [{ role: 'user', parts: [{ text: prompt }] }],
     });
-    return r.text.trim() || prompt;
+    return r.text.trim().replace(/^["']|["']$/g, '') || prompt;
   } catch { return prompt; }
 }
 
@@ -96,7 +98,7 @@ const cloudflare: ImageProvider = {
     const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${config.CF_ACCOUNT_ID}/ai/run/${config.CF_IMAGE_MODEL}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${config.CF_API_TOKEN}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt: (await toEnglish(prompt)).slice(0, 2000), steps: 4 }),
+      body: JSON.stringify({ prompt: (await toEnglish(prompt)).slice(0, 2000), steps: Math.min(8, Number(process.env.CF_STEPS ?? 8)) }), // schnell en fazla 8 adım: 4'e göre belirgin daha net
       signal: AbortSignal.timeout(60_000),
     });
     const ct = res.headers.get('content-type') ?? '';

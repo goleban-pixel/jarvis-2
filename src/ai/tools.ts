@@ -82,7 +82,7 @@ export const TOOLS: (ToolDecl & { run: ToolFn })[] = [
   },
   {
     name: 'gorsel_olustur',
-    description: 'Metinden görsel üretir ve kanala yükler. İstemi İngilizce, ayrıntılı ve sinematik yaz.',
+    description: 'Kullanıcı bir resim/görsel/fotoğraf istediğinde (çiz demese bile, ör. "bana gece çekilmiş bir bmw") HEMEN bu aracı çağır; isteği asla JSON/metin olarak yazma. "istem": kullanıcının TÜM ayrıntılarını (konu, sayı, renk, marka, açı, mekân, hava, ışık, tarz) koruyan tek bir İngilizce tarif; kullanıcının istemediği nesne/kişi/yazı ekleme; ana konu en başta.',
     parameters: { type: 'object', properties: { istem: { type: 'string' }, oran: { type: 'string', enum: ['1:1', '16:9', '9:16', '4:3', '3:4'] } }, required: ['istem'] },
     async run({ istem, oran }, ctx) {
       const r = await enqueueImage({ kind: 'generate', prompt: String(istem), aspect: oran, userId: ctx.msg.author.id, serverId: ctx.msg.serverId, channelId: ctx.msg.channelId, replyTo: ctx.msg.id });

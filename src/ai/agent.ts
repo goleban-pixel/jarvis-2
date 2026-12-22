@@ -64,7 +64,8 @@ export async function think(msg: Message, text: string, opts: { voice?: boolean;
     // Araç gerekmiyorsa: en hızlı model, araç listesi yok → tek çağrı
     const r = await llm().chat({
       system, history: turns, signal: opts.signal, temperature: 0.7,
-      tools: needsTools ? toolDecls() : undefined,
+      // hızlı yolda da çizim aracı açık: "Jarvis bana ... bmw araba" gibi fiilsiz çizim istekleri için
+      tools: needsTools ? toolDecls() : toolDecls().filter((t) => t.name === 'gorsel_olustur'),
       model: needsTools && !opts.voice ? config.GEMINI_CHAT_MODEL : config.GEMINI_FAST_MODEL,
       maxTokens: needsTools ? undefined : 700,
     });
@@ -83,6 +84,15 @@ export async function think(msg: Message, text: string, opts: { voice?: boolean;
     if (step === config.AGENT_MAX_STEPS - 1) final = r.text || 'İşlemleri tamamladım, efendim.';
   }
   final = final.trim() || 'Sanırım bu konuda söyleyecek bir şey bulamadım, efendim. Biraz daha açar mısınız?';
+  // Model aracı çağırmak yerine çağrıyı METİN olarak yazdıysa ({"arac":"gorsel_olustur", ...}) yakala ve gerçekten çalıştır
+  if (/gorsel_olustur/.test(final)) {
+    const m = final.match(/"(?:komut|istem|prompt)"\s*:\s*"((?:[^"\\]|\\.)+)"/);
+    if (m) {
+      const tool = TOOL_MAP.get('gorsel_olustur')!;
+      const r: any = await tool.run({ istem: JSON.parse(`"${m[1]}"`) }, { msg }).catch((e) => ({ hata: (e as Error).message }));
+      final = r?.hata ? `⚠️ ${r.hata}` : '🎨 Çiziyorum, efendim. Birkaç saniye içinde burada.';
+    }
+  }
   final = guardAiOutput(final, LEAK_REFUSAL);
   log.info({ ms: Date.now() - t0, araclar: needsTools }, '⏱️ cevap süresi');
 

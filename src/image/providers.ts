@@ -15,6 +15,7 @@ export interface ImageProvider {
 function friendly(e: unknown): Error {
   const m = String((e as Error)?.message ?? e);
   if (/404|NOT_FOUND|not found/i.test(m)) return new Error('Görsel modeli bulunamadı. Yönetici: IMAGEN_MODEL ayarını gemini-3.1-flash-image yapın.');
+  if (/free_tier|limit: 0|prepayment|depleted/i.test(m)) return new Error('Görsel çizimi için Google API faturalandırması (ya da Pro kredisi) etkin değil. Yönetici AI Studio\'da "Set up billing" yapmalı.');
   if (/429|quota|RESOURCE_EXHAUSTED/i.test(m)) return new Error('Görsel kotası doldu, biraz sonra tekrar deneyin.');
   if (/billing|paid|FAILED_PRECONDITION/i.test(m)) return new Error('Bu görsel modeli ücretli API planı istiyor.');
   if (/safety|blocked|SAFETY|PROHIBITED/i.test(m)) return new Error('Bu istek güvenlik filtresine takıldı; farklı bir tarif deneyin.');
@@ -74,7 +75,46 @@ const flux: ImageProvider = {
   },
 };
 
-export const REGISTRY: Record<string, ImageProvider> = { imagen, flux };
+/** Flux İngilizce istemlerde çok daha iyi: Türkçe istemi hızlı modelle çevirir (başarısızsa olduğu gibi kullanır) */
+async function toEnglish(prompt: string): Promise<string> {
+  if (!/[çğıöşüÇĞİÖŞÜ]|\b(ve|bir|ile|gibi|olan|resmi|çiz)\b/i.test(prompt) || !config.GEMINI_API_KEY) return prompt;
+  try {
+    const r = await llm().chat({
+      model: config.GEMINI_FAST_MODEL, temperature: 0.3,
+      system: 'Translate the user\'s image request into one detailed English image-generation prompt. Output only the prompt.',
+      history: [{ role: 'user', parts: [{ text: prompt }] }],
+    });
+    return r.text.trim() || prompt;
+  } catch { return prompt; }
+}
+
+/** Cloudflare Workers AI — Flux Schnell (günlük ücretsiz kota) */
+const cloudflare: ImageProvider = {
+  name: 'cloudflare-flux',
+  async generate(prompt) {
+    if (!config.CF_ACCOUNT_ID || !config.CF_API_TOKEN) throw new Error('Yönetici: CF_ACCOUNT_ID ve CF_API_TOKEN ayarlarını girmeli.');
+    const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${config.CF_ACCOUNT_ID}/ai/run/${config.CF_IMAGE_MODEL}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${config.CF_API_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt: (await toEnglish(prompt)).slice(0, 2000), steps: 4 }),
+      signal: AbortSignal.timeout(60_000),
+    });
+    const ct = res.headers.get('content-type') ?? '';
+    if (!res.ok) {
+      const t = await res.text();
+      if (res.status === 429 || /neuron|limit/i.test(t)) throw new Error('Bugünkü ücretsiz çizim hakkı doldu; gece 03:00\'te (TR) yenilenir.');
+      if (res.status === 401 || res.status === 403) throw new Error('Cloudflare anahtarı geçersiz; yönetici CF_API_TOKEN ayarını kontrol etmeli.');
+      throw new Error(`Cloudflare ${res.status}: ${t.slice(0, 150)}`);
+    }
+    if (ct.startsWith('image/')) return { data: Buffer.from(await res.arrayBuffer()), mime: ct };
+    const j: any = await res.json();
+    const b64 = j?.result?.image ?? j?.image;
+    if (!b64) throw new Error('Cloudflare görsel döndürmedi.');
+    return { data: Buffer.from(b64, 'base64'), mime: 'image/jpeg' };
+  },
+};
+
+export const REGISTRY: Record<string, ImageProvider> = { imagen, flux, cloudflare };
 export const provider = () => REGISTRY[config.IMAGE_PROVIDER] ?? imagen;
 
 /** Var olan görseli metin talimatıyla düzenler (Gemini görsel modeli) */

@@ -19,12 +19,16 @@ return c
 export async function hit(r: Redis, key: string, windowMs: number, member?: string): Promise<number> {
   const now = Date.now();
   const m = member ?? `${now}-${Math.random().toString(36).slice(2, 8)}`;
-  return (await r.eval(LUA, 1, key, now, windowMs, m)) as number;
+  try {
+    return (await r.eval(LUA, 1, key, now, windowMs, m)) as number;
+  } catch {
+    return 0; // Redis hatası (dolu/erişilemez) → sayaç devre dışı, bot cevap vermeye devam eder
+  }
 }
 
 /** Penceredeki üyeleri (ör. son 10 sn katılan kullanıcılar) getirir. */
 export async function members(r: Redis, key: string, windowMs: number): Promise<string[]> {
-  return r.zrangebyscore(key, Date.now() - windowMs, '+inf');
+  return r.zrangebyscore(key, Date.now() - windowMs, '+inf').catch(() => [] as string[]);
 }
 
 /** Basit hız sınırı: true = izin ver */

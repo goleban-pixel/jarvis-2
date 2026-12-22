@@ -1,7 +1,6 @@
 import { q } from '../../core/db.js';
 import { redis } from '../../core/redis.js';
-import { syncBlacklist } from '../../security/blacklistSync.js';
-import { K } from '../../core/redis.js';
+import { blacklistSize, syncBlacklist } from '../../security/blacklistSync.js';
 import { embed } from '../../tebhos/embed.js';
 import { registry } from '../registry.js';
 import { CATEGORIES, type Category, type CommandModule } from '../types.js';
@@ -18,9 +17,8 @@ export const commands: CommandModule[] = [
   {
     meta: { name: 'kara-liste-guncelle', aliases: ['blsync'], category: 'gelistirici', description: 'Phishing kara listesini şimdi eşitler', ownerOnly: true },
     async run(ctx) {
-      await redis.del('jv:lock:blacklist');
       await syncBlacklist();
-      return ctx.reply(`🛡️ Kara liste güncellendi: ${await redis.scard(K.blacklist())} alan adı.`);
+      return ctx.reply(`🛡️ Kara liste güncellendi: ${blacklistSize()} alan adı.`);
     },
   },
   {

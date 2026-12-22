@@ -16,14 +16,14 @@ export interface GuardCfg { antiraid: AntiRaidCfg; linkguard: LinkGuardCfg }
 const cacheKey = (s: string) => `jv:cache:guard:${s}`;
 
 export async function getGuard(serverId: string): Promise<GuardCfg> {
-  const c = await redis.get(cacheKey(serverId));
+  const c = await redis.get(cacheKey(serverId)).catch(() => null);
   if (c) return JSON.parse(c);
   await q(`INSERT INTO servers (id) VALUES ($1) ON CONFLICT DO NOTHING`, [serverId]);
   const { rows } = await q(
     `INSERT INTO guard_settings (server_id) VALUES ($1) ON CONFLICT (server_id) DO UPDATE SET server_id = EXCLUDED.server_id
      RETURNING antiraid, linkguard`, [serverId]);
   const g: GuardCfg = { antiraid: rows[0].antiraid, linkguard: rows[0].linkguard };
-  await redis.set(cacheKey(serverId), JSON.stringify(g), 'EX', 300);
+  await redis.set(cacheKey(serverId), JSON.stringify(g), 'EX', 300).catch(() => {});
   return g;
 }
 

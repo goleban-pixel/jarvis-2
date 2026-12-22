@@ -36,17 +36,44 @@ export interface LLMProvider {
   raw(): GoogleGenAI;
 }
 
+/** Modele uygun "düşünme" ayarı: Gemini 3 → seviye, 2.5 Flash → bütçe 0. Hız için düşük tutulur. */
+function thinkingFor(model: string, level = config.AI_THINKING): Record<string, unknown> | undefined {
+  if (/^gemini-3/.test(model)) return { thinkingLevel: level.toUpperCase() };
+  if (/^gemini-2\.5-flash/.test(model)) return { thinkingBudget: 0 };
+  return undefined;
+}
+
+const retryable = (e: unknown) => /429|500|502|503|504|UNAVAILABLE|RESOURCE_EXHAUSTED|DEADLINE|timeout|fetch failed|ECONNRESET|overloaded/i.test(String((e as Error)?.message ?? e));
+const thinkingRejected = (e: unknown) => /thinking/i.test(String((e as Error)?.message ?? e));
+
+/** Geçici hatalarda (kota anlık dolması, sunucu yoğunluğu, zaman aşımı) kısa beklemeyle yeniden dener */
+async function withRetry<T>(fn: (attempt: number) => Promise<T>, tries = 3): Promise<T> {
+  let last: unknown;
+  for (let i = 0; i < tries; i++) {
+    try { return await fn(i); } catch (e) {
+      last = e;
+      if ((e as Error)?.name === 'AbortError' && i === tries - 1) break;
+      if (!retryable(e) && !thinkingRejected(e)) break;
+      await new Promise((r) => setTimeout(r, [600, 1800, 4000][i] ?? 4000));
+    }
+  }
+  throw last;
+}
+
 class GeminiProvider implements LLMProvider {
   private ai: GoogleGenAI;
   constructor(apiKey: string) { this.ai = new GoogleGenAI({ apiKey }); }
   raw() { return this.ai; }
 
-  private cfg(req: ChatRequest) {
+  private cfg(req: ChatRequest, model: string, noThinking = false) {
+    const timeout = AbortSignal.timeout(config.AI_TIMEOUT_MS);
+    const thinking = noThinking ? undefined : thinkingFor(model);
     return {
       systemInstruction: req.system,
       temperature: req.temperature ?? 0.7,
       maxOutputTokens: req.maxTokens,
-      abortSignal: req.signal,
+      abortSignal: req.signal ? AbortSignal.any([req.signal, timeout]) : timeout,
+      ...(thinking ? { thinkingConfig: thinking } : {}),
       tools: req.tools?.length
         ? [{ functionDeclarations: req.tools.map((t) => ({ name: t.name, description: t.description, parametersJsonSchema: t.parameters })) }]
         : undefined,
@@ -55,7 +82,13 @@ class GeminiProvider implements LLMProvider {
   }
 
   async chat(req: ChatRequest): Promise<ChatResponse> {
-    const r = await this.ai.models.generateContent({ model: req.model ?? config.GEMINI_CHAT_MODEL, contents: req.history, config: this.cfg(req) });
+    const model = req.model ?? config.GEMINI_CHAT_MODEL;
+    let noThinking = false;
+    const r = await withRetry(async () => {
+      try {
+        return await this.ai.models.generateContent({ model, contents: req.history, config: this.cfg(req, model, noThinking) });
+      } catch (e) { if (thinkingRejected(e)) noThinking = true; throw e; }
+    });
     return {
       text: r.text ?? '',
       toolCalls: (r.functionCalls ?? []).map((f) => ({ id: f.id, name: f.name ?? '', args: (f.args ?? {}) as Record<string, unknown> })),
@@ -64,7 +97,8 @@ class GeminiProvider implements LLMProvider {
   }
 
   async *stream(req: ChatRequest): AsyncGenerator<string> {
-    const s = await this.ai.models.generateContentStream({ model: req.model ?? config.GEMINI_FAST_MODEL, contents: req.history, config: this.cfg(req) });
+    const model = req.model ?? config.GEMINI_FAST_MODEL;
+    const s = await withRetry(() => this.ai.models.generateContentStream({ model, contents: req.history, config: this.cfg(req, model) }), 2);
     for await (const chunk of s) {
       if (req.signal?.aborted) return;
       if (chunk.text) yield chunk.text;
@@ -72,11 +106,11 @@ class GeminiProvider implements LLMProvider {
   }
 
   async embed(text: string): Promise<number[]> {
-    const r = await this.ai.models.embedContent({
+    const r = await withRetry(() => this.ai.models.embedContent({
       model: config.GEMINI_EMBED_MODEL,
       contents: text.slice(0, 8000),
-      config: { outputDimensionality: config.EMBED_DIM },
-    });
+      config: { outputDimensionality: config.EMBED_DIM, abortSignal: AbortSignal.timeout(8000) },
+    }), 2);
     const v = r.embeddings?.[0]?.values;
     if (!v) throw new Error('embedding boş döndü');
     // MRL ile kısaltılmış vektörler normalize edilmeli (kosinüs için)
@@ -85,11 +119,13 @@ class GeminiProvider implements LLMProvider {
   }
 
   async groundedSearch(query: string) {
-    const r = await this.ai.models.generateContent({
-      model: config.GEMINI_CHAT_MODEL,
+    const model = config.GEMINI_CHAT_MODEL;
+    const thinking = thinkingFor(model);
+    const r = await withRetry(() => this.ai.models.generateContent({
+      model,
       contents: [{ role: 'user', parts: [{ text: `Şu konuda güncel ve doğrulanmış bilgiyi Türkçe, maddeler halinde özetle (tarihleri belirt): ${query}` }] }],
-      config: { tools: [{ googleSearch: {} }], temperature: 0.2 },
-    });
+      config: { tools: [{ googleSearch: {} }], temperature: 0.2, abortSignal: AbortSignal.timeout(config.AI_TIMEOUT_MS), ...(thinking ? { thinkingConfig: thinking } : {}) },
+    }), 2);
     const chunks = r.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
     const sources = chunks.map((c) => ({ title: c.web?.title ?? '', url: c.web?.uri ?? '' })).filter((s) => s.url).slice(0, 6);
     return { text: r.text ?? '', sources };

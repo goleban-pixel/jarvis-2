@@ -37,7 +37,10 @@ export async function think(msg: Message, text: string, opts: { voice?: boolean;
   const hitap = await getHitap(msg.author.id, config.DEFAULT_HITAP);
   const [history, mems, files] = await Promise.all([
     shortTerm(msg.serverId ?? '', msg.channelId, msg.author.id),
-    text.length > 3 ? recall(text, msg.author.id, msg.serverId, 6).catch(() => []) : Promise.resolve([]),
+    // hafıza araması cevabı geciktirmesin: kısa mesajlarda atla, uzunlarda en fazla 1,5 sn bekle
+    text.length >= 20
+      ? Promise.race([recall(text, msg.author.id, msg.serverId, 6).catch(() => []), new Promise<[]>((r) => setTimeout(() => r([]), 1500))])
+      : Promise.resolve([]),
     opts.voice ? Promise.resolve([]) : attachmentParts(msg),
   ]);
   const system = jarvisSystem({
@@ -74,6 +77,25 @@ export async function think(msg: Message, text: string, opts: { voice?: boolean;
   return final;
 }
 
+/** Ajan başarısız olursa: araçsız, hızlı modelle düz cevap (yedek yol) */
+async function quickAnswer(msg: Message, text: string): Promise<string> {
+  const hitap = await getHitap(msg.author.id, config.DEFAULT_HITAP);
+  const r = await llm().chat({
+    model: config.GEMINI_FAST_MODEL, temperature: 0.6,
+    system: jarvisSystem({ hitap, userName: msg.author.displayName ?? msg.author.username, memories: '', now: new Date().toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' }) }),
+    history: [{ role: 'user', parts: [{ text }] }],
+  });
+  return r.text.trim();
+}
+
+function reason(e: unknown) {
+  const m = String((e as Error)?.message ?? e);
+  if (/API key|PERMISSION_DENIED|401|403/i.test(m)) return 'Yapay zekâ anahtarı geçersiz görünüyor; yöneticinin GEMINI_API_KEY ayarını kontrol etmesi gerekiyor.';
+  if (/429|RESOURCE_EXHAUSTED|quota/i.test(m)) return 'Google\'ın ücretsiz kullanım sınırına takıldım. Bir dakika sonra tekrar sorar mısınız?';
+  if (/404|NOT_FOUND/i.test(m)) return 'Ayarlı yapay zekâ modeli bulunamadı; yöneticinin GEMINI_CHAT_MODEL ayarını güncellemesi gerekiyor.';
+  return 'Google\'ın yapay zekâ servisi şu an cevap vermiyor. Birkaç saniye sonra tekrar sorar mısınız?';
+}
+
 /** Dispatcher'ın sohbet kancası: metin kanalına cevap yazar */
 export async function chatReply(msg: Message, text: string) {
   if (!aiEnabled()) {
@@ -81,11 +103,18 @@ export async function chatReply(msg: Message, text: string) {
     return;
   }
   try {
-    const answer = await think(msg, text);
+    let answer: string;
+    try {
+      answer = await think(msg, text);
+    } catch (e) {
+      log.warn({ err: (e as Error).message }, 'ajan başarısız, hızlı yedek cevaba geçiliyor');
+      answer = await quickAnswer(msg, text);
+      if (!answer) throw e;
+    }
     const parts = answer.length <= 1900 ? [answer] : chunk([...answer], 1900).map((c) => c.join(''));
     for (const [i, p] of parts.entries()) await rest.send(msg.channelId, i === 0 ? { content: p, replyTo: msg.id } : p);
   } catch (e) {
-    log.error({ err: e }, 'ajan hatası');
-    await rest.send(msg.channelId, { replyTo: msg.id, content: 'Sinir ağlarımda kısa bir dalgalanma oldu efendim. Tekrar dener misiniz?' });
+    log.error({ err: (e as Error).message }, 'ajan hatası');
+    await rest.send(msg.channelId, { replyTo: msg.id, content: reason(e) });
   }
 }

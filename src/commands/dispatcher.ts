@@ -104,7 +104,7 @@ export async function execute(meta: CommandMeta, base: Omit<CommandContext, 'arg
       throw new UserError(`Yetki seviyeniz yetersiz ${hitap.toLowerCase()}. Gerekli: ${(meta.permissions ?? []).map((p) => PERM_TR[p]).join(', ')}`);
     }
     if (meta.cooldownMs && !isOwner(base.author.id)) {
-      const set = await redis.set(K.cooldown(meta.name, base.author.id), '1', 'PX', meta.cooldownMs, 'NX');
+      const set = await redis.set(K.cooldown(meta.name, base.author.id), '1', 'PX', meta.cooldownMs, 'NX').catch(() => 'OK');
       if (!set) {
         const ttl = await redis.pttl(K.cooldown(meta.name, base.author.id));
         throw new UserError(`Sistemleri soğutuyorum, ${fmtDuration(Math.max(ttl, 1000))} sonra tekrar deneyin.`);

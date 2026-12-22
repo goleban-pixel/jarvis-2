@@ -17,7 +17,7 @@ const TTL = 300;
 
 /** Sunucu ayarları: önce Redis, yoksa PostgreSQL (read-through cache). */
 export async function getServer(id: string): Promise<ServerSettings> {
-  const c = await redis.get(K.serverSettings(id));
+  const c = await redis.get(K.serverSettings(id)).catch(() => null);
   if (c) return JSON.parse(c);
   const { rows } = await q(
     `INSERT INTO servers (id) VALUES ($1) ON CONFLICT (id) DO UPDATE SET id = EXCLUDED.id
@@ -27,7 +27,7 @@ export async function getServer(id: string): Promise<ServerSettings> {
     id: r.id, ownerId: r.owner_id ?? undefined, logChannelId: r.log_channel_id ?? undefined,
     alertChannelId: r.alert_channel_id ?? undefined, settings: r.settings ?? {},
   };
-  await redis.set(K.serverSettings(id), JSON.stringify(s), 'EX', TTL);
+  await redis.set(K.serverSettings(id), JSON.stringify(s), 'EX', TTL).catch(() => {});
   return s;
 }
 
@@ -43,11 +43,11 @@ export async function updateServer(id: string, patch: Partial<{ owner_id: string
 }
 
 export async function getHitap(userId: string, fallback: string): Promise<string> {
-  const c = await redis.get(K.userProfile(userId));
+  const c = await redis.get(K.userProfile(userId)).catch(() => null);
   if (c !== null) return c || fallback;
   const { rows } = await q(`SELECT hitap FROM user_profiles WHERE user_id = $1`, [userId]);
   const h = rows[0]?.hitap ?? '';
-  await redis.set(K.userProfile(userId), h, 'EX', 3600);
+  await redis.set(K.userProfile(userId), h, 'EX', 3600).catch(() => {});
   return h || fallback;
 }
 

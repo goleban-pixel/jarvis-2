@@ -17,6 +17,7 @@ import { levenshtein, sha1 } from '../core/util.js';
 import { COLORS, embed } from '../tebhos/embed.js';
 import { rest } from '../tebhos/rest.js';
 import type { Message } from '../tebhos/types.js';
+import { isBlacklisted } from './blacklistSync.js';
 import { getGuard, isExempt, whitelist } from './guardConfig.js';
 
 const log = child('linkguard');
@@ -39,8 +40,7 @@ async function blacklisted(domain: string): Promise<boolean> {
   // a.b.evil.com → evil.com da kontrol edilir
   const parts = domain.split('.');
   const cands = parts.map((_, i) => parts.slice(i).join('.')).filter((d) => d.includes('.'));
-  const res = await redis.smismember(K.blacklist(), ...cands);
-  return res.some(Boolean);
+  return cands.some(isBlacklisted);
 }
 
 function heuristic(u: URL, p: ReturnType<typeof parse>): { risk: number; reasons: string[] } {

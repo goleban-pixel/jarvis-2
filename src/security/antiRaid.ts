@@ -11,7 +11,7 @@
  * önceki izinler Redis'e yedeklenir, süre sonunda otomatik geri yüklenir; yöneticilere acil bildirim.
  */
 import { createCase } from '../core/cases.js';
-import { hasPerms } from '../core/permissions.js';
+import { isStaff } from '../core/permissions.js';
 import { audit } from '../logging/audit.js';
 import { BIT, mergeOverwrite } from '../tebhos/perms.js';
 import { q } from '../core/db.js';
@@ -57,7 +57,7 @@ export async function onMessage(msg: Message, opts: { toBot?: boolean } = {}): P
   if (!g.enabled) return false;
   if (await isExempt(msg.serverId, msg.member?.roles ?? [], 'spam')) return false;
   // moderatörler spam filtresine takılmaz (izinler 60 sn önbellekli)
-  if (await hasPerms(msg.serverId, msg.author.id, ['MANAGE_MESSAGES'], msg.member)) return false;
+  if (await isStaff(msg.serverId, msg.author.id, msg.member)) return false;
 
   // Bota yazılan komutlar susturma sayacına girmez (dispatcher kendi hız sınırını uygular)
   const rate = opts.toBot ? 0 : await hit(redis, K.msgRate(msg.serverId, msg.author.id), g.msgWindowSec * 1000, msg.id);

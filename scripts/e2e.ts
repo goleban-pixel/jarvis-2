@@ -204,6 +204,11 @@ server.listen(PORT, async () => {
   m = reqs.length; dispatch('MESSAGE_UPDATE', { id: eid, channel_id: 'c2', guild_id: 's1', content: 'selam o.r.o.s.p.u' });
   await expectReq('düzenlenip küfre çevrilen mesaj silindi', m, (r) => r.method === 'DELETE' && r.path === `/channels/c2/messages/${eid}`, 4000);
 
+  // Yetkili küfür ederse susturulmaz / silinmez
+  m = reqs.length; say('amk ya', { user: 'mod', perms: MOD, channel: 'c2' }); await sleep(900);
+  const modHit = reqs.slice(m).some((r) => (r.method === 'DELETE' && /\/channels\/c2\//.test(r.path)) || (r.method === 'PATCH' && r.path === '/guilds/s1/members/mod'));
+  console.log(modHit ? '  ❌ yetkili cezalandırıldı' : '  ✅ yetkili küfür engelinden muaf'); if (modHit) failures++;
+
   // AI kapalıyken sohbet
   m = reqs.length; say('Jarvis, bugün nasılsın?'); await expectReply('AI anahtarı yokken zarif cevap', m, /çevrimdışı/);
 

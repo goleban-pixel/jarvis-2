@@ -5,6 +5,7 @@
  * Düzenlenen mesajlar da denetlenir (önce temiz yazıp sonra küfre çevirme hilesi).
  */
 import { createCase } from '../core/cases.js';
+import { isStaff } from '../core/permissions.js';
 import { child } from '../core/logger.js';
 import { K, redis } from '../core/redis.js';
 import { getServer } from '../core/settings.js';
@@ -17,10 +18,11 @@ import { detectProfanity } from './profanity.js';
 
 const log = child('kufur');
 
-export interface KufurCfg { enabled: boolean; mild: boolean; words: string[] }
+export interface KufurCfg { enabled: boolean; mild: boolean; words: string[]; staff: boolean }
 export async function kufurCfg(serverId: string): Promise<KufurCfg> {
   const k = (await getServer(serverId)).settings.kufur ?? {};
-  return { enabled: k.enabled !== false, mild: k.mild !== false, words: k.words ?? [] };
+  // staff: yetkililer de denetlensin mi? Varsayılan HAYIR (yetkililer muaf)
+  return { enabled: k.enabled !== false, mild: k.mild !== false, words: k.words ?? [], staff: k.staff === true };
 }
 
 async function punish(m: { id: string; channelId: string; serverId: string; author: { id: string; username: string }; content: string }, match: string) {
@@ -48,6 +50,9 @@ export async function onMessage(msg: Message): Promise<boolean> {
   const cfg = await kufurCfg(msg.serverId);
   if (!cfg.enabled) return false;
   if (await isExempt(msg.serverId, msg.member?.roles ?? [], 'kufur')) return false;
+  const hit0 = detectProfanity(msg.content, { extra: cfg.words, allowMild: !cfg.mild });
+  if (!hit0) return false;
+  if (!cfg.staff && (await isStaff(msg.serverId, msg.author.id, msg.member))) return false; // yetkililer muaf
   const hit = detectProfanity(msg.content, { extra: cfg.words, allowMild: !cfg.mild });
   if (!hit) return false;
   await punish({ ...msg, serverId: msg.serverId }, hit.match);
@@ -66,5 +71,6 @@ export async function onEdit(after: { id: string; channelId: string; serverId?: 
   if (!c?.a) { await rest.deleteMessage(after.channelId, after.id, 'Küfür engeli').catch(() => {}); return; }
   const member = await rest.getMember(after.serverId, c.a).catch(() => null);
   if (member && (await isExempt(after.serverId, member.roles, 'kufur'))) return;
+  if (!cfg.staff && (await isStaff(after.serverId, c.a, member ?? undefined))) return;
   await punish({ id: after.id, channelId: after.channelId, serverId: after.serverId, author: { id: c.a, username: c.n ?? c.a }, content: after.content }, hit.match);
 }

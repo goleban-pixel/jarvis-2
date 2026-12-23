@@ -9,10 +9,10 @@ export const commands: CommandModule[] = [
   {
     meta: {
       name: 'kufur-engel', aliases: ['kufurengel', 'küfür-engel', 'kufur', 'küfür', 'kufur-filtresi'], category: 'guvenlik',
-      description: 'Küfür engeli: durum | ac | kapat | hafif ac/kapat | ekle <kelime> | sil <kelime> | test <metin>',
+      description: 'Küfür engeli: durum | ac | kapat | hafif ac/kapat | yetkili ac/kapat | ekle <kelime> | sil <kelime> | test <metin>',
       keywords: ['küfür engeli', 'argo', 'hakaret', 'küfür filtresi'],
       args: [
-        { name: 'islem', type: 'string', required: true, description: 'durum/ac/kapat/hafif/ekle/sil/test', choices: ['durum', 'ac', 'kapat', 'hafif', 'ekle', 'sil', 'test'] },
+        { name: 'islem', type: 'string', required: true, description: 'durum/ac/kapat/hafif/ekle/sil/test', choices: ['durum', 'ac', 'kapat', 'hafif', 'yetkili', 'ekle', 'sil', 'test'] },
         { name: 'deger', type: 'text', description: 'kelime / metin / ac-kapat' },
       ],
       permissions: ['MANAGE_SERVER'], serverOnly: true,
@@ -28,6 +28,7 @@ export const commands: CommandModule[] = [
         return ctx.reply(h ? `🚫 Engellenirdi (yakalanan: \`${h.match}\`)` : '✅ Temiz, engellenmezdi.');
       }
       if (islem === 'ac' || islem === 'kapat') await save({ enabled: islem === 'ac' });
+      if (islem === 'yetkili') await save({ staff: ['ac', 'aç', 'evet', 'on'].includes(deger.toLocaleLowerCase('tr-TR')) });
       if (islem === 'hafif') await save({ mild: !['kapat', 'hayir', 'hayır', 'off'].includes(deger.toLocaleLowerCase('tr-TR')) });
       if (islem === 'ekle' || islem === 'sil') {
         const w = deger.toLocaleLowerCase('tr-TR');
@@ -40,6 +41,7 @@ export const commands: CommandModule[] = [
       return ctx.reply({ embeds: [embed().color(c.enabled ? COLORS.success : COLORS.muted).title('🤬 Küfür Engeli')
         .field('Durum', c.enabled ? '🟢 Açık' : '⚪ Kapalı', true)
         .field('Hafif hakaretler (mal, gerizekalı)', c.mild ? 'engelleniyor' : 'serbest', true)
+        .field('Yetkililer', c.staff ? 'denetleniyor' : 'muaf (yetkili ac ile dahil edilir)', true)
         .field('Sunucuya özel kelimeler', c.words.length ? String(c.words.length) : 'yok', true)
         .field('Ceza', '1-2: uyarı · 3: 10 dk susturma · 5+: 1 saat (1 saat içinde)')
         .field('Yakaladığı hileler', 'a-n-a-n-ı · s.i.k · a m k · s1kt1r · siiiik · ＡＭＫ · amq · görünmez karakter · düzenleyerek küfür ekleme')

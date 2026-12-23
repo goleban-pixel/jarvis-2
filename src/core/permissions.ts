@@ -56,6 +56,15 @@ export async function permissionBits(serverId: string, userId: string, member?: 
   return bits & BIT.ADMINISTRATOR ? ALL : bits;
 }
 
+/** Yetkili mi? (yönetici / sunucuyu yönet / mesajları yönet / üyeleri sustur / sunucu sahibi / OWNER_IDS) — otomatik cezalardan muaf */
+export async function isStaff(serverId: string, userId: string, member?: Member): Promise<boolean> {
+  if (isOwner(userId)) return true;
+  try {
+    const bits = await permissionBits(serverId, userId, member);
+    return (bits & (BIT.ADMINISTRATOR | BIT.MANAGE_SERVER | BIT.MANAGE_MESSAGES | BIT.MODERATE_MEMBERS)) !== 0n;
+  } catch { return false; }
+}
+
 export async function hasPerms(serverId: string | undefined, userId: string, needed: Permission[] = [], member?: Member) {
   if (isOwner(userId)) return true;
   if (!needed.length) return true;

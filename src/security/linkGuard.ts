@@ -19,6 +19,7 @@ import { rest } from '../tebhos/rest.js';
 import type { Message } from '../tebhos/types.js';
 import { isBlacklisted } from './blacklistSync.js';
 import { audit } from '../logging/audit.js';
+import { isStaff } from '../core/permissions.js';
 import { getGuard, isExempt, whitelist } from './guardConfig.js';
 
 const log = child('linkguard');
@@ -139,6 +140,7 @@ export async function onMessage(msg: Message): Promise<boolean> {
   const verdicts = await Promise.all(urls.map((u) => analyze(u, g, wl)));
   const worst = verdicts.sort((a, b) => b.risk - a.risk)[0];
   if (!worst || worst.risk < g.maxRisk) return false;
+  if (await isStaff(msg.serverId, msg.author.id, msg.member)) return false; // yetkililer muaf
 
   log.info({ server: msg.serverId, user: msg.author.id, worst }, 'link engellendi');
   await audit.blocked(msg, 'Link engeli', `${worst.domain} (risk ${worst.risk}/100): ${worst.reasons.slice(0, 3).join(', ')}`).catch(() => {});

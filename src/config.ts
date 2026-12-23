@@ -52,7 +52,8 @@ const schema = z.object({
   FAL_KEY: z.string().optional(),
   FLUX_MODEL: z.string().default('fal-ai/flux/schnell'),
   IMAGE_CONCURRENCY: z.coerce.number().default(3),
-  IMAGE_USER_LIMIT_PER_HOUR: z.coerce.number().default(10),
+  IMAGE_USER_LIMIT_PER_HOUR: z.coerce.number().default(4),
+  IMAGE_USER_LIMIT_PER_DAY: z.coerce.number().default(8),
 
   // --- Ses ---
   DEEPGRAM_API_KEY: z.string().optional(),

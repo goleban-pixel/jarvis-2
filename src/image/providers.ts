@@ -98,13 +98,13 @@ const cloudflare: ImageProvider = {
     const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${config.CF_ACCOUNT_ID}/ai/run/${config.CF_IMAGE_MODEL}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${config.CF_API_TOKEN}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt: (await toEnglish(prompt)).slice(0, 2000), steps: Math.min(8, Number(process.env.CF_STEPS ?? 8)) }), // schnell en fazla 8 adım: 4'e göre belirgin daha net
+      body: JSON.stringify({ prompt: (await toEnglish(prompt)).slice(0, 2000), steps: Math.min(8, Number(process.env.CF_STEPS ?? 6)) }), // 6 adım: kalite/kota dengesi (günde ~130 görsel)
       signal: AbortSignal.timeout(60_000),
     });
     const ct = res.headers.get('content-type') ?? '';
     if (!res.ok) {
       const t = await res.text();
-      if (res.status === 429 || /neuron|limit/i.test(t)) throw new Error('Bugünkü ücretsiz çizim hakkı doldu; gece 03:00\'te (TR) yenilenir.');
+      if (res.status === 429 || /neuron|limit|quota|allocation/i.test(t)) throw new QuotaError('Bugünkü ücretsiz çizim hakkı doldu; gece 03:00\'te (TR) yenilenir.');
       if (res.status === 401 || res.status === 403) throw new Error('Cloudflare anahtarı geçersiz; yönetici CF_API_TOKEN ayarını kontrol etmeli.');
       throw new Error(`Cloudflare ${res.status}: ${t.slice(0, 150)}`);
     }
@@ -116,7 +116,54 @@ const cloudflare: ImageProvider = {
   },
 };
 
-export const REGISTRY: Record<string, ImageProvider> = { imagen, flux, cloudflare };
+export class QuotaError extends Error {}
+
+/**
+ * Pollinations (yedek, ücretsiz). POLLINATIONS_KEY varsa yeni API (gen.pollinations.ai, daha hızlı),
+ * yoksa anahtarsız eski uç (image.pollinations.ai) — anonim kullanımda ~15 sn'de 1 istek sınırı olduğu için istekler sıraya alınır.
+ */
+let pollLast = 0;
+let pollChain: Promise<unknown> = Promise.resolve();
+const pollinations: ImageProvider = {
+  name: 'pollinations-flux',
+  generate(prompt, aspect = '1:1') {
+    const job = pollChain.then(async () => {
+      const key = process.env.POLLINATIONS_KEY;
+      const wait = key ? 0 : Math.max(0, pollLast + 16_000 - Date.now());
+      if (wait) await new Promise((r) => setTimeout(r, wait));
+      pollLast = Date.now();
+      const [w, h] = ({ '16:9': [1344, 768], '9:16': [768, 1344], '4:3': [1152, 864], '3:4': [864, 1152] } as Record<string, number[]>)[aspect] ?? [1024, 1024];
+      const p = encodeURIComponent((await toEnglish(prompt)).slice(0, 1500));
+      const qs = `width=${w}&height=${h}&nologo=true&model=flux&seed=${Math.floor(Math.random() * 1e9)}`;
+      const url = key ? `https://gen.pollinations.ai/image/${p}?${qs}` : `https://image.pollinations.ai/prompt/${p}?${qs}`;
+      const res = await fetch(url, { headers: key ? { Authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(90_000) });
+      const ct = res.headers.get('content-type') ?? '';
+      if (!res.ok || !ct.startsWith('image/')) throw new Error(res.status === 429 ? 'Yedek çizim servisi yoğun; biraz sonra tekrar deneyin.' : `Yedek çizim servisi cevap vermedi (${res.status}).`);
+      return { data: Buffer.from(await res.arrayBuffer()), mime: ct };
+    });
+    pollChain = job.catch(() => {});
+    return job;
+  },
+};
+
+export const REGISTRY: Record<string, ImageProvider> = { imagen, flux, cloudflare, pollinations };
+
+/** Ana sağlayıcı; günlük kota biterse (veya kapalıysa) yedeğe geçer. Kota bitişi gün sonuna kadar hatırlanır. */
+export async function generateWithFallback(prompt: string, aspect?: string): Promise<ImageResult & { provider: string }> {
+  const main = provider();
+  const { redis } = await import('../core/redis.js');
+  const dayKey = `jv:img:quota:${main.name}:${new Date().toISOString().slice(0, 10)}`; // UTC günü = TR 03:00'te yenilenir
+  const exhausted = await redis.get(dayKey).catch(() => null);
+  if (!exhausted || main === pollinations) {
+    try {
+      return { ...(await main.generate(prompt, aspect)), provider: main.name };
+    } catch (e) {
+      if (!(e instanceof QuotaError) || process.env.IMAGE_FALLBACK === 'off') throw e;
+      await redis.set(dayKey, '1', 'EX', 26 * 3600).catch(() => {});
+    }
+  }
+  return { ...(await pollinations.generate(prompt, aspect)), provider: pollinations.name };
+}
 export const provider = () => REGISTRY[config.IMAGE_PROVIDER] ?? imagen;
 
 /** Var olan görseli metin talimatıyla düzenler (Gemini görsel modeli) */

@@ -25,8 +25,14 @@ export const imageQueue = () => (queue ??= new Queue<ImageJob>(IMAGE_QUEUE, {
 }));
 
 export async function enqueueImage(j: Omit<ImageJob, 'id'>): Promise<{ ok: true; id: string; position: number } | { ok: false; reason: string }> {
-  if (!isOwner(j.userId) && !(await allow(redis, K.rate('img', j.userId), config.IMAGE_USER_LIMIT_PER_HOUR, 36e5))) {
-    return { ok: false, reason: `Saatlik görsel sınırınız (${config.IMAGE_USER_LIMIT_PER_HOUR}) doldu; bir saat içinde tekrar deneyebilirsiniz.` };
+  if (!isOwner(j.userId)) {
+    // önce günlük (ortak ücretsiz kotayı herkes paylaşsın), sonra saatlik sınır
+    if (!(await allow(redis, K.rate('imgday', j.userId), config.IMAGE_USER_LIMIT_PER_DAY, 864e5))) {
+      return { ok: false, reason: `Bugünkü çizim hakkınızı (${config.IMAGE_USER_LIMIT_PER_DAY}) kullandınız; yarın tekrar deneyebilirsiniz. Böylece herkese sıra geliyor.` };
+    }
+    if (!(await allow(redis, K.rate('img', j.userId), config.IMAGE_USER_LIMIT_PER_HOUR, 36e5))) {
+      return { ok: false, reason: `Saatlik çizim hakkınız (${config.IMAGE_USER_LIMIT_PER_HOUR}) doldu; biraz sonra tekrar deneyin.` };
+    }
   }
   const id = uid();
   await q(`INSERT INTO image_jobs (id, server_id, channel_id, user_id, kind, prompt, provider) VALUES ($1,$2,$3,$4,$5,$6,$7)`,

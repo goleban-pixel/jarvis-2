@@ -190,6 +190,20 @@ server.listen(PORT, async () => {
   m = reqs.length; say('hediye nitro: https://st3am-gift.xyz/claim', { user: 'u13' });
   await expectReq('engellenen mesaj kayıt defterine (kim, ne, neden)', m, (r) => r.path === '/channels/kd1/messages' && /Mesaj engellendi/.test(text(r)) && /u13/.test(text(r)) && /st3am-gift/.test(text(r)), 5000);
 
+  // Küfür engeli: hileli yazım yakalanır, masum kelime geçer, 3. seferde susturma, düzenlemeyle küfür de yakalanır
+  m = reqs.length; say('an-anani', { user: 'u15', channel: 'c2' });
+  await expectReq('hileli küfür (an-anani) silindi', m, (r) => r.method === 'DELETE' && /\/channels\/c2\/messages\//.test(r.path), 4000);
+  await expectReq('küfür kayıt defterine düştü', m, (r) => r.path === '/channels/kd1/messages' && /Küfür engeli/.test(text(r)), 4000);
+  m = reqs.length; say('sıkıntı yok amca, ama sık sık gel', { user: 'u16', channel: 'c2' }); await sleep(800);
+  const fp = reqs.slice(m).some((r) => r.method === 'DELETE');
+  console.log(fp ? '  ❌ masum cümle silindi' : '  ✅ masum cümle (sıkıntı, amca, ama, sık) geçti'); if (fp) failures++;
+  m = reqs.length;
+  for (const w of ['s.i.k', 'a m k']) { say(w, { user: 'u15', channel: 'c2' }); await sleep(600); }
+  await expectReq('3. küfürde 10 dk susturma', m, (r) => r.method === 'PATCH' && r.path === '/guilds/s1/members/u15', 4000);
+  const eid = say('selam millet', { user: 'u17', channel: 'c2' }); await sleep(400);
+  m = reqs.length; dispatch('MESSAGE_UPDATE', { id: eid, channel_id: 'c2', guild_id: 's1', content: 'selam o.r.o.s.p.u' });
+  await expectReq('düzenlenip küfre çevrilen mesaj silindi', m, (r) => r.method === 'DELETE' && r.path === `/channels/c2/messages/${eid}`, 4000);
+
   // AI kapalıyken sohbet
   m = reqs.length; say('Jarvis, bugün nasılsın?'); await expectReply('AI anahtarı yokken zarif cevap', m, /çevrimdışı/);
 

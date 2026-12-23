@@ -10,6 +10,7 @@ export interface ServerSettings {
     log?: { disabled?: string[] }; // kapatılan log olayları
     ai?: { enabled?: boolean; autoReplyOnMention?: boolean };
     greet?: { enabled?: boolean; channelId?: string };
+    kufur?: { enabled?: boolean; mild?: boolean; words?: string[] };
   };
 }
 

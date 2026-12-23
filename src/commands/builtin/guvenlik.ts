@@ -98,8 +98,8 @@ export const commands: CommandModule[] = [
   },
   {
     meta: {
-      name: 'muaf-rol', aliases: ['exempt'], category: 'guvenlik', description: 'Rolü link/spam korumasından muaf tutar: ekle/sil <rol> [link|spam|all]',
-      args: [{ name: 'islem', type: 'string', required: true, description: 'ekle/sil', choices: ['ekle', 'sil'] }, { name: 'rol', type: 'role', required: true, description: 'Rol' }, { name: 'kapsam', type: 'string', description: 'link/spam/all', choices: ['link', 'spam', 'all'] }],
+      name: 'muaf-rol', aliases: ['exempt'], category: 'guvenlik', description: 'Rolü korumalardan muaf tutar: ekle/sil <rol> [link|spam|kufur|all]',
+      args: [{ name: 'islem', type: 'string', required: true, description: 'ekle/sil', choices: ['ekle', 'sil'] }, { name: 'rol', type: 'role', required: true, description: 'Rol' }, { name: 'kapsam', type: 'string', description: 'link/spam/kufur/all', choices: ['link', 'spam', 'kufur', 'all'] }],
       permissions: ['MANAGE_SERVER'], serverOnly: true,
     },
     async run(ctx) {

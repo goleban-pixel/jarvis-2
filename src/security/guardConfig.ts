@@ -61,7 +61,7 @@ export async function exemptRoles(serverId: string): Promise<Set<string>> {
   await warm(k, `SELECT role_id || ':' || scope FROM guard_exempt_roles WHERE server_id = $1`, serverId);
   return new Set(await redis.smembers(k));
 }
-export async function isExempt(serverId: string, roles: string[], scope: 'link' | 'spam') {
+export async function isExempt(serverId: string, roles: string[], scope: 'link' | 'spam' | 'kufur') {
   if (!roles.length) return false;
   const set = await exemptRoles(serverId);
   return roles.some((r) => set.has(`${r}:all`) || set.has(`${r}:${scope}`));

@@ -23,6 +23,7 @@ async function startGateway() {
     import('./tebhos/embed.js'), import('./commands/types.js'),
   ]);
 
+  const kufur = await import('./security/profanityGuard.js');
   await registry.load();
   dispatcher.hooks.usage = (u) => audit.commandUsed(u);
   dispatcher.hooks.chat = chatReply;
@@ -42,6 +43,7 @@ async function startGateway() {
     if (m.serverId) {
       if (await antiRaid.onMessage(m, { toBot })) return;
       if (await linkGuard.onMessage(m)) return;
+      if (await kufur.onMessage(m)) return;
     }
     // 2) Jarvis'e hitap ediliyorsa komut/sohbet; değilse aktif oyuna metin cevabı
     if (toBot) return dispatcher.handleMessage(m, gw.userId);
@@ -49,6 +51,7 @@ async function startGateway() {
   });
 
   const welcome = await import('./features/welcome.js');
+  gw.on('messageUpdate', ({ after }) => kufur.onEdit(after));
   gw.on('memberJoin', async (m) => {
     await antiRaid.onMemberJoin(m); // önce baskın kontrolü (kilit açılırsa karşılama atlanır)
     await welcome.onMemberJoin(m);

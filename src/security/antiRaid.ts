@@ -12,6 +12,7 @@
  */
 import { createCase } from '../core/cases.js';
 import { hasPerms } from '../core/permissions.js';
+import { audit } from '../logging/audit.js';
 import { BIT, mergeOverwrite } from '../tebhos/perms.js';
 import { q } from '../core/db.js';
 import { child } from '../core/logger.js';
@@ -61,6 +62,8 @@ export async function onMessage(msg: Message, opts: { toBot?: boolean } = {}): P
   // Bota yazılan komutlar susturma sayacına girmez (dispatcher kendi hız sınırını uygular)
   const rate = opts.toBot ? 0 : await hit(redis, K.msgRate(msg.serverId, msg.author.id), g.msgWindowSec * 1000, msg.id);
   if (rate > g.msgLimit) {
+    if (rate === g.msgLimit + 1) await audit.blocked(msg, 'Spam koruması', `${g.msgWindowSec} sn'de ${rate} mesaj`).catch(() => {});
+    else await audit.markDeletion([msg.id], 'J.A.R.V.I.S.', 'Spam koruması');
     await rest.deleteMessage(msg.channelId, msg.id, 'spam').catch(() => {});
     if (rate === g.msgLimit + 1) { // aynı kişiye tekrar tekrar ceza yağdırma
       await punish(msg.serverId, msg.author.id, 'timeout', `Spam: ${rate} mesaj / ${g.msgWindowSec} sn`, 10 * 6e4);
@@ -75,6 +78,7 @@ export async function onMessage(msg: Message, opts: { toBot?: boolean } = {}): P
     const h = sha1(normalized).slice(0, 16);
     const dup = await hit(redis, K.dupContent(msg.serverId, h), g.dupWindowSec * 1000, msg.author.id);
     if (dup >= g.dupLimit) {
+      await audit.blocked(msg, 'Spam koruması', `aynı mesaj ${dup} farklı kişiden (koordineli spam)`).catch(() => {});
       await rest.deleteMessage(msg.channelId, msg.id, 'toplu spam').catch(() => {});
       if (!(await redis.exists(K.lockdown(msg.serverId)))) {
         const users = await members(redis, K.dupContent(msg.serverId, h), g.dupWindowSec * 1000);

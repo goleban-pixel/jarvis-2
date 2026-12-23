@@ -32,6 +32,8 @@ const server = createServer((req, res) => {
     if (req.method === 'GET' && path === '/guilds/s1') return j({ id: 's1', name: 'Test', owner_id: 'sahip' });
     if (req.method === 'GET' && /\/members\//.test(path)) { const u = path.split('/').pop(); return j({ user: { id: u }, roles: u === 'mod' ? ['r_mod'] : [] }); }
     if (req.method === 'POST' && path === '/users/@me/channels') return j({ id: 'dm1' });
+    if (req.method === 'GET' && path === '/users/@me') return j({ id: 'bot', username: 'Jarvis', bot: true });
+    if (req.method === 'POST' && path === '/guilds/s1/channels') return j({ id: 'kd1', type: 0, name: body?.name, permission_overwrites: body?.permission_overwrites ?? [] });
     res.writeHead(204); res.end();
   });
 });
@@ -178,6 +180,15 @@ server.listen(PORT, async () => {
   dispatch('VOICE_SERVER_UPDATE', { guild_id: 's1', channel_id: 'v1', connection_id: 'botcx', endpoint: 'wss://127.0.0.1:9', token: 'x' });
   await expectReply('LiveKit bağlantısı denenip hata düzgün bildirildi', m, /bağlanırken sorun|Ses odasına/, 15000);
   await expectReq('başarısız bağlantıda op 4 ile odadan çıkış', 0, () => gwOps.some((o) => o.d?.channel_id === null && o.d?.connection_id === 'botcx'), 3000);
+
+  // Kayıt defteri kanalı: yetkililere görünür, herkese gizli; engellenen mesaj kaydı
+  m = reqs.length; say('!jarvis kayit-defteri yeniden', { perms: MOD, user: 'mod' });
+  await expectReq('kayıt defteri kanalı oluşturuldu (herkese gizli, yetkili rolüne açık)', m, (r) => r.method === 'POST' && r.path === '/guilds/s1/channels'
+    && r.body.permission_overwrites.some((o: any) => o.id === 's1' && (BigInt(o.deny) & 1024n) === 1024n)
+    && r.body.permission_overwrites.some((o: any) => o.id === 'r_mod' && (BigInt(o.allow) & 1024n) === 1024n), 4000);
+  await expectReply('kurulum onayı', m, /kayıt|kurdum/i);
+  m = reqs.length; say('hediye nitro: https://st3am-gift.xyz/claim', { user: 'u13' });
+  await expectReq('engellenen mesaj kayıt defterine (kim, ne, neden)', m, (r) => r.path === '/channels/kd1/messages' && /Mesaj engellendi/.test(text(r)) && /u13/.test(text(r)) && /st3am-gift/.test(text(r)), 5000);
 
   // AI kapalıyken sohbet
   m = reqs.length; say('Jarvis, bugün nasılsın?'); await expectReply('AI anahtarı yokken zarif cevap', m, /çevrimdışı/);

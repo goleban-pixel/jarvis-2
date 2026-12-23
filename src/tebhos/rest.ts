@@ -167,6 +167,10 @@ export class TebhosRest {
       type: o.type === 'member' ? 1 : 0, allow: o.allow, deny: o.deny,
     }, { reason });
   }
+  async createChannel(serverId: string, body: { name: string; type?: number; topic?: string; permission_overwrites?: { id: string; type: number; allow?: string; deny?: string }[] }) {
+    return normChannel(await this.request('POST', R.serverChannels(serverId), { type: 0, ...body }));
+  }
+  async me(): Promise<User> { return normUser(await this.request('GET', R.me())); }
   async roles(serverId: string): Promise<{ id: string; name: string; permissions: string; position?: number }[]> {
     return this.request('GET', R.roles(serverId));
   }

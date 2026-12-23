@@ -18,6 +18,7 @@ import { COLORS, embed } from '../tebhos/embed.js';
 import { rest } from '../tebhos/rest.js';
 import type { Message } from '../tebhos/types.js';
 import { isBlacklisted } from './blacklistSync.js';
+import { audit } from '../logging/audit.js';
 import { getGuard, isExempt, whitelist } from './guardConfig.js';
 
 const log = child('linkguard');
@@ -140,6 +141,7 @@ export async function onMessage(msg: Message): Promise<boolean> {
   if (!worst || worst.risk < g.maxRisk) return false;
 
   log.info({ server: msg.serverId, user: msg.author.id, worst }, 'link engellendi');
+  await audit.blocked(msg, 'Link engeli', `${worst.domain} (risk ${worst.risk}/100): ${worst.reasons.slice(0, 3).join(', ')}`).catch(() => {});
   await rest.deleteMessage(msg.channelId, msg.id, `Link engeli: ${worst.reasons.join(', ')}`).catch(() => {});
   if (g.action !== 'delete') {
     await rest.send(msg.channelId, { embeds: [embed().color(COLORS.danger).desc(`🛡️ <@${msg.author.id}>, paylaştığınız bağlantıyı güvenlik nedeniyle kaldırdım.\n**Sebep:** ${worst.reasons.slice(0, 3).join(', ')}`).build()] }).catch(() => {});

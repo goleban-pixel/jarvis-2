@@ -1,4 +1,5 @@
 import { createCase } from '../../core/cases.js';
+import { audit } from '../../logging/audit.js';
 import { fmtDuration } from '../../core/util.js';
 import { COLORS, embed } from '../../tebhos/embed.js';
 import { rest } from '../../tebhos/rest.js';
@@ -104,7 +105,10 @@ export const commands: CommandModule[] = [
       msgs = msgs.filter((m) => m.id !== ctx.message.id && (!ctx.args.kullanici || m.author.id === ctx.args.kullanici)).slice(0, n);
       // çoğu platform 14 günden eski mesajları toplu silmeye izin vermez
       const fresh = msgs.filter((m) => Date.now() - m.createdAt < 13.9 * 864e5).map((m) => m.id);
-      if (fresh.length) await rest.bulkDelete(ctx.channelId, fresh);
+      if (fresh.length) {
+        await audit.markDeletion(fresh, `${ctx.author.username} (<@${ctx.author.id}>)`, '!jarvis temizle komutuyla');
+        await rest.bulkDelete(ctx.channelId, fresh);
+      }
       await createCase({ serverId: ctx.serverId!, action: 'purge', userId: ctx.args.kullanici, moderatorId: ctx.author.id, reason: `${fresh.length} mesaj`, via: ctx.via });
       return ctx.reply(`🧹 ${fresh.length} mesaj temizlendi${msgs.length > fresh.length ? ` (${msgs.length - fresh.length} tanesi 14 günden eski olduğu için atlandı)` : ''}.`);
     },

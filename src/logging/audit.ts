@@ -20,7 +20,7 @@ const log = child('audit');
 export type AuditType =
   | 'message_delete' | 'message_bulk_delete' | 'message_edit' | 'member_join' | 'member_leave' | 'member_update'
   | 'role_create' | 'role_update' | 'role_delete' | 'channel_create' | 'channel_update' | 'channel_delete'
-  | 'ban_add' | 'ban_remove' | 'timeout' | 'voice_join' | 'voice_leave' | 'voice_move' | 'command_use';
+  | 'ban_add' | 'ban_remove' | 'timeout' | 'voice_join' | 'voice_leave' | 'voice_move' | 'command_use' | 'message_blocked';
 
 const STYLE: Record<AuditType, { color: number; icon: string; title: string }> = {
   message_delete: { color: COLORS.danger, icon: '🗑️', title: 'Mesaj silindi' },
@@ -42,6 +42,7 @@ const STYLE: Record<AuditType, { color: number; icon: string; title: string }> =
   voice_leave: { color: COLORS.muted, icon: '🎙️', title: 'Sesten ayrıldı' },
   voice_move: { color: COLORS.info, icon: '🔀', title: 'Ses kanalı değiştirdi' },
   command_use: { color: COLORS.purple, icon: '⌨️', title: 'Komut kullanıldı' },
+  message_blocked: { color: COLORS.danger, icon: '🛡️', title: 'Mesaj engellendi' },
 };
 
 interface Row { server_id: string; event_type: AuditType; actor_id?: string; target_id?: string; channel_id?: string; data: Record<string, unknown> }
@@ -99,6 +100,24 @@ class AuditLogger {
     return b.build();
   }
 
+  /** Jarvis bir mesajı silmeden HEMEN ÖNCE çağırır → silme logunda "Silen" doğru yazılır */
+  async markDeletion(ids: string[], by: string, reason: string) {
+    if (!ids.length) return;
+    const m = redis.multi();
+    for (const id of ids) m.set(`jv:delby:${id}`, JSON.stringify({ by, reason }), 'EX', 300);
+    await m.exec().catch(() => {});
+  }
+
+  /** Güvenlik sisteminin engellediği mesaj: kim, ne yazdı, neden */
+  async blocked(msg: { id: string; channelId: string; serverId?: string; author: { id: string; username: string }; content: string }, by: string, reason: string) {
+    if (!msg.serverId) return;
+    await this.markDeletion([msg.id], 'J.A.R.V.I.S.', `${by}: ${reason}`);
+    await this.record(
+      { server_id: msg.serverId, event_type: 'message_blocked', target_id: msg.author.id, channel_id: msg.channelId, data: { content: msg.content, by, reason } },
+      this.card('message_blocked', [['Yazan', `<@${msg.author.id}> (${msg.author.username})`], ['Kanal', `<#${msg.channelId}>`], ['Engelleyen', by], ['Sebep', truncate(reason, 300), false], ['İçerik', truncate(msg.content || '*(boş)*', 1000), false]]),
+    );
+  }
+
   /** Gateway olaylarına abone olur */
   attach(gw: Gateway) {
     gw.on('messageCreate', async (m) => {
@@ -109,15 +128,23 @@ class AuditLogger {
       if (!d.serverId) return;
       const raw = await redis.getdel(K.msgCache(d.channelId, d.id));
       const old = raw ? JSON.parse(raw) : null;
+      const delRaw = await redis.getdel(`jv:delby:${d.id}`).catch(() => null);
+      const del = delRaw ? JSON.parse(delRaw) as { by: string; reason: string } : null;
+      if (del?.by === 'J.A.R.V.I.S.' && del.reason && /link engeli|spam/i.test(del.reason)) return; // zaten "Mesaj engellendi" kartıyla kaydedildi
+      const silen = del ? `${del.by}${del.reason ? ` — ${del.reason}` : ''}` : 'Yazan kendisi ya da bir yetkili (TEBHOS silen kişiyi bildirmiyor)';
       await this.record(
-        { server_id: d.serverId, event_type: 'message_delete', target_id: old?.a, channel_id: d.channelId, data: { id: d.id, content: old?.c, files: old?.f } },
-        this.card('message_delete', [['Yazar', old ? `<@${old.a}>` : 'bilinmiyor'], ['Kanal', `<#${d.channelId}>`], ['İçerik', old?.c ? truncate(old.c, 1000) : '*(önbellekte yok)*', false], ...(old?.f?.length ? [['Ekler', old.f.join('\n'), false] as [string, string, boolean]] : [])], `Mesaj ID: ${d.id}`),
+        { server_id: d.serverId, event_type: 'message_delete', target_id: old?.a, channel_id: d.channelId, data: { id: d.id, content: old?.c, files: old?.f, deletedBy: del?.by, reason: del?.reason } },
+        this.card('message_delete', [['Yazar', old ? `<@${old.a}>` : 'bilinmiyor'], ['Kanal', `<#${d.channelId}>`], ['Silen', truncate(silen, 300)], ['İçerik', old?.c ? truncate(old.c, 1000) : '*(önbellekte yok)*', false], ...(old?.f?.length ? [['Ekler', old.f.join('\n'), false] as [string, string, boolean]] : [])], `Mesaj ID: ${d.id}`),
       );
     });
     gw.on('messageBulkDelete', async (d) => {
       if (!d.serverId) return;
-      await this.record({ server_id: d.serverId, event_type: 'message_bulk_delete', channel_id: d.channelId, data: { count: d.ids.length, ids: d.ids } },
-        this.card('message_bulk_delete', [['Kanal', `<#${d.channelId}>`], ['Adet', String(d.ids.length)]]));
+      const delRaw = d.ids[0] ? await redis.get(`jv:delby:${d.ids[0]}`).catch(() => null) : null;
+      const del = delRaw ? JSON.parse(delRaw) as { by: string; reason: string } : null;
+      const msgs = (await Promise.all(d.ids.slice(0, 15).map((id) => redis.getdel(K.msgCache(d.channelId, id)).catch(() => null)))).filter(Boolean).map((r) => JSON.parse(r!));
+      const preview = msgs.map((x) => `<@${x.a}>: ${truncate(x.c || '(ek)', 80)}`).join('\n');
+      await this.record({ server_id: d.serverId, event_type: 'message_bulk_delete', channel_id: d.channelId, data: { count: d.ids.length, ids: d.ids, deletedBy: del?.by } },
+        this.card('message_bulk_delete', [['Kanal', `<#${d.channelId}>`], ['Adet', String(d.ids.length)], ['Silen', del ? `${del.by}${del.reason ? ` — ${del.reason}` : ''}` : 'bilinmiyor'], ...(preview ? [['Silinenlerden', truncate(preview, 1000), false] as [string, string, boolean]] : [])]));
     });
     gw.on('messageUpdate', async ({ after }) => {
       if (!after.serverId || after.content === undefined) return;

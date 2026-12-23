@@ -16,7 +16,7 @@ import type { ArgSpec, CommandMeta } from './types.js';
 const log = child('nl');
 
 // Yalnızca açık komut niyeti varsa ekstra LLM çağrısı yapılır; diğer her şey doğrudan sohbete gider (daha hızlı)
-const ACTION_HINT = /(sustur|susturmay[ıi] kald[ıi]r|yasakla|banla|\bban\b|\bat\b|\bkov|kick|temizle|mesaj(lar[ıi])? sil|kilitle|kilidi a[çc]|yava[şs] ?mod|rol ver|rol al|log kanal|oyun (ba[şs]lat|a[çc])|oynayal[ıi]m|transfer|para g[öo]nder|baskın koruma|link engel|beyaz liste|sese gel|sesli (kanala|sohbete|odaya) gel|sesten [çc][ıi]k|sesli kanaldan [çc][ıi]k)/i;
+const ACTION_HINT = /(sustur|susturmay[ıi] kald[ıi]r|yasakla|banla|\bban\b|\bat\b|\bkov|kick|temizle|mesaj(lar[ıi])? sil|kilitle|kilidi a[çc]|yava[şs] ?mod|rol ver|rol al|log kanal|kay[ıi]t defteri|kay[ıi]t kanal|oyun (ba[şs]lat|a[çc])|oynayal[ıi]m|transfer|para g[öo]nder|baskın koruma|link engel|beyaz liste|sese gel|sesli (kanala|sohbete|odaya) gel|sesten [çc][ıi]k|sesli kanaldan [çc][ıi]k)/i;
 
 const jsonType = (a: ArgSpec) =>
   a.type === 'number' ? { type: 'number' }

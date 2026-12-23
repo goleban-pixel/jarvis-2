@@ -9,7 +9,7 @@ export interface ServerSettings {
   settings: {
     log?: { disabled?: string[] }; // kapatılan log olayları
     ai?: { enabled?: boolean; autoReplyOnMention?: boolean };
-    greet?: { enabled?: boolean };
+    greet?: { enabled?: boolean; channelId?: string };
   };
 }
 

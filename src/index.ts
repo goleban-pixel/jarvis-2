@@ -48,7 +48,11 @@ async function startGateway() {
     await games.onMessage(m);
   });
 
-  gw.on('memberJoin', (m) => antiRaid.onMemberJoin(m));
+  const welcome = await import('./features/welcome.js');
+  gw.on('memberJoin', async (m) => {
+    await antiRaid.onMemberJoin(m); // önce baskın kontrolü (kilit açılırsa karşılama atlanır)
+    await welcome.onMemberJoin(m);
+  });
 
   gw.on('interactionCreate', async (i) => {
     if (await dispatcher.handleConfirm(i)) return;

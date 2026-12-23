@@ -91,7 +91,7 @@ server.listen(PORT, async () => {
     stdio: ['ignore', 'inherit', 'inherit'], detached: true,
   });
   const killBot = () => { try { process.kill(-bot.pid!, 'SIGTERM'); } catch { /* zaten kapalı */ } };
-  const timeout = setTimeout(() => { console.log('⏱️ zaman aşımı'); killBot(); process.exit(1); }, 90_000);
+  const timeout = setTimeout(() => { console.log('⏱️ zaman aşımı'); killBot(); process.exit(1); }, 140_000);
   await readyP;
   await sleep(800);
   console.log('\n🧪 Senaryolar');
@@ -141,6 +141,18 @@ server.listen(PORT, async () => {
   const hsid = hm ? (text(hm).match(/g:([a-f0-9]+):__join/) ?? [])[1] : '';
   click(`g:${hsid}:__start`, 'u1', 'g2'); await sleep(300);
   m = reqs.length; say('a', { channel: 'g2', user: 'u1' }); await expectReq('harf tahmini işlendi', m, (r) => r.method === 'PATCH' && /\/channels\/g2\//.test(r.path));
+
+  // Karşılama: kanal ayarlanır, her gelene farklı mesaj
+  m = reqs.length; say('!jarvis hosgeldin-kanali <#welcome>', { perms: MOD, user: 'mod' }); await expectReply('karşılama kanalı ayarlandı (örnekle)', m, /farklı mesajım var/);
+  m = reqs.length;
+  dispatch('MEMBER_JOIN', { guild_id: 's1', user: { id: 'yeni1', username: 'yeni1', created_at: '2020-01-01T00:00:00Z' }, roles: [] });
+  await sleep(700);
+  dispatch('MEMBER_JOIN', { guild_id: 's1', user: { id: 'yeni2', username: 'yeni2', created_at: '2020-01-01T00:00:00Z' }, roles: [] });
+  await sleep(1200);
+  const welcomes = reqs.slice(m).filter((r) => r.path === '/channels/welcome/messages');
+  const ok = welcomes.length === 2 && /<@yeni1>/.test(text(welcomes[0])) && /<@yeni2>/.test(text(welcomes[1])) && welcomes[0].body.embeds[0].description.replace('yeni1', '') !== welcomes[1].body.embeds[0].description.replace('yeni2', '');
+  console.log(ok ? '  ✅ iki yeni üyeye iki farklı karşılama gönderildi' : `  ❌ karşılama (${welcomes.length})`); if (!ok) failures++;
+  await sleep(10_500); // katılım penceresi temizlensin (baskın testini etkilemesin)
 
   // Anti-raid: 10 hızlı katılım → kilit modu
   m = reqs.length;
